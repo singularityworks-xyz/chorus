@@ -14,7 +14,7 @@ import {
 import { AgentMarkdown } from "./agent-markdown";
 import { ChangesBlock } from "./file-edits";
 import type { GroupedStep } from "./group-steps";
-import { ToolActivityRow, ToolDetails } from "./tool-activity";
+import { FileEditToolDetails, ToolActivityRow } from "./tool-activity";
 
 function legacyApprovalKind(stepId: string) {
   if (stepId.startsWith("permission.asked-")) {
@@ -120,7 +120,7 @@ export function GroupedStepRow({
     case "file_edit":
       return (
         <ChangesBlock disclosures={disclosures} step={group.step}>
-          {group.step.tool && <ToolDetails step={group.step} />}
+          {group.step.tool && <FileEditToolDetails step={group.step} />}
         </ChangesBlock>
       );
     case "tool_call":

@@ -255,7 +255,13 @@ export function startScriptedEngine({
     }
     const sessionID = entry.session.id;
     if (action === "delta") {
-      appendReasoningDelta(sessionID, "\n\nLive reasoning update received.");
+      appendReasoningDelta(
+        sessionID,
+        "\n\nLive reasoning update received." +
+          "\n\nChecking the current implementation against the task scope.".repeat(
+            20
+          )
+      );
       emitActivityTools(entry, true);
     } else if (action === "response") {
       emit(entry.session.directory, {

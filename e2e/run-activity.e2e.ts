@@ -10,9 +10,9 @@ const finalToolOutput = "Line 28: exported board configuration";
 const command = "  git status --short\ngit diff --stat\n";
 const firstTurnLabel = /^Turn 1/;
 const reasoningLabel = /^Reasoning transcript/;
-const commandLabel = /^bash git status/;
-const readLabel = /^read Read board source/;
-const childLabel = /^Subagent Inspect the board fixture/;
+const commandLabel = /^Inspect worktree/;
+const readLabel = /^Read board source/;
+const childLabel = /^Inspect the board fixture/;
 const responseLabel = /^Response/;
 const thinkingLabel =
   /Thinking|Triangulating|Connecting the dots|Working through it/;
@@ -143,7 +143,7 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
   await expect(jump).toHaveCount(0);
   await advance("delta");
   await expect(log).toContainText("Live reasoning update received.");
-  await expect(log).toContainText(finalToolOutput);
+  await expect(log).not.toContainText(finalToolOutput);
   await expect
     .poll(() =>
       log.evaluate((element) =>
@@ -240,7 +240,8 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
     await expect(editPlan).toBeFocused();
   }
   await showActivity.click();
-  await expect(log).toContainText(finalToolOutput);
+  await expect(log).toBeVisible();
+  await expect(log).not.toContainText(finalToolOutput);
 
   await implement.click();
   await page.getByRole("button", { name: "Approve", exact: true }).click();

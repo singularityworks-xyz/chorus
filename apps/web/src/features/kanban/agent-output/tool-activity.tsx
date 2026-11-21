@@ -1,4 +1,11 @@
-import { GitForkIcon, TerminalIcon, WrenchIcon } from "lucide-react";
+import {
+  BookOpenIcon,
+  FilePenLineIcon,
+  GitForkIcon,
+  SearchIcon,
+  TerminalIcon,
+  WrenchIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { ActivityCopy } from "./activity-copy";
@@ -6,129 +13,54 @@ import {
   ActivityDisclosure,
   type ActivityDisclosures,
 } from "./activity-disclosure";
+import { describeTool } from "./tool-presentation";
 import type { AgentStep } from "./types";
 
-const toolStates: Record<NonNullable<AgentStep["tool"]>["state"], string> = {
-  completed: "Completed",
-  error: "Failed",
-  pending: "Queued",
-  running: "Running",
-};
+const toolIcons = new Map([
+  ["apply_patch", FilePenLineIcon],
+  ["bash", TerminalIcon],
+  ["edit", FilePenLineIcon],
+  ["glob", SearchIcon],
+  ["grep", SearchIcon],
+  ["read", BookOpenIcon],
+  ["task", GitForkIcon],
+  ["websearch", SearchIcon],
+  ["write", FilePenLineIcon],
+]);
 
-function splitToolInput(input: string | undefined) {
-  if (!input) {
-    return {};
-  }
-  try {
-    const parsed: unknown = JSON.parse(input);
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      "command" in parsed &&
-      typeof parsed.command === "string" &&
-      parsed.command.trim()
-    ) {
-      const { command, ...args } = parsed;
-      return {
-        command,
-        input: Object.keys(args).length
-          ? JSON.stringify(args, null, 2)
-          : undefined,
-      };
-    }
-  } catch {
-    return { input };
-  }
-  return { input: input.trim() === "{}" ? undefined : input };
-}
-
-function toolData(step: AgentStep) {
-  const { tool } = step;
-  const legacy = splitToolInput(tool?.input);
-  return {
-    command:
-      tool?.command ??
-      legacy.command ??
-      (step.kind === "command" ? step.content : undefined),
-    input: legacy.input,
-    output:
-      tool?.output ?? (step.kind === "command" ? undefined : step.content),
-  };
-}
-
-function ToolText({ label, text }: { label: string; text: string }) {
+function ToolDetails({
+  command,
+  step,
+  target,
+}: {
+  command?: string;
+  step: AgentStep;
+  target?: string;
+}) {
+  const { error, exitCode } = step.tool ?? {};
   return (
-    <div>
-      <dt className="flex min-h-8 items-center justify-between gap-2 font-medium text-white/70 text-xs">
-        {label}
-        {label === "Command" && <ActivityCopy label="command" text={text} />}
-      </dt>
-      <dd>
-        <pre
-          className={cn(
-            "wrap-anywhere whitespace-pre-wrap rounded-xs bg-black/25 px-2 py-1.5 font-mono text-[0.7rem] leading-relaxed",
-            label === "Error" ? "text-rose-200" : "text-white/85"
-          )}
-        >
-          <code>{text}</code>
-        </pre>
-      </dd>
+    <div className="min-w-0 space-y-1.5 pb-2 pl-5 text-white/65 text-xs">
+      {command && (
+        <div className="flex items-start gap-1.5 rounded-sm bg-black/25 p-1.5">
+          <pre className="wrap-anywhere min-w-0 flex-1 whitespace-pre-wrap px-1 py-1 font-mono text-[0.7rem] text-white/85">
+            <code>{command}</code>
+          </pre>
+          <ActivityCopy label="command" text={command} />
+        </div>
+      )}
+      {target && <p className="wrap-anywhere">{target}</p>}
+      {exitCode !== undefined && <p>Exit code {exitCode}</p>}
+      {error && <p className="wrap-anywhere text-rose-200">{error}</p>}
     </div>
   );
 }
 
-export function ToolDetails({ step }: { step: AgentStep }) {
-  const { tool } = step;
-  const { command, input, output } = toolData(step);
-  const details: [label: string, value: string | undefined][] = [
-    ["Input", input],
-    ["Output", output],
-    ["Error", tool?.error],
-  ];
-  const context: [label: string, value: string | undefined][] = [
-    ["Directory", tool?.cwd],
-    ["Exit code", tool?.exitCode?.toString()],
-    [
-      "Duration",
-      tool?.durationMs === undefined ? undefined : `${tool.durationMs} ms`,
-    ],
-  ];
-  if (
-    !(
-      command ||
-      details.some(([, value]) => value) ||
-      context.some(([, value]) => value)
-    )
-  ) {
-    return (
-      <p className="text-white/60 text-xs">
-        {step.status === "running"
-          ? "Waiting for tool details…"
-          : "The tool sent no details."}
-      </p>
-    );
+export function FileEditToolDetails({ step }: { step: AgentStep }) {
+  const { command } = describeTool(step);
+  if (!(command || step.tool?.error || step.tool?.exitCode !== undefined)) {
+    return null;
   }
-  return (
-    <dl className="min-w-0 space-y-1.5">
-      {command && <ToolText label="Command" text={command} />}
-      {context.map(
-        ([label, value]) =>
-          value && (
-            <div
-              className="flex flex-wrap items-baseline gap-x-2 text-xs"
-              key={label}
-            >
-              <dt className="text-white/60">{label}</dt>
-              <dd className="wrap-anywhere font-mono text-white/80">{value}</dd>
-            </div>
-          )
-      )}
-      {details.map(
-        ([label, value]) =>
-          value && <ToolText key={label} label={label} text={value} />
-      )}
-    </dl>
-  );
+  return <ToolDetails command={command} step={step} />;
 }
 
 export function ToolActivityRow({
@@ -140,52 +72,43 @@ export function ToolActivityRow({
   disclosures: ActivityDisclosures;
   step: AgentStep;
 }) {
-  const { tool } = step;
-  const { command } = toolData(step);
-  const ToolIcon =
-    command || step.kind === "command" || tool?.name === "bash"
-      ? TerminalIcon
-      : WrenchIcon;
-  const Icon = children ? GitForkIcon : ToolIcon;
-  const label =
-    tool?.name ?? (step.kind === "command" ? "Command" : "Tool call");
-  const preview =
-    command?.trimStart().split("\n", 1)[0] || tool?.title || step.summary;
+  const { command, label, name, target } = describeTool(step);
+  const Icon = children
+    ? GitForkIcon
+    : (toolIcons.get(name ?? "") ?? (command ? TerminalIcon : WrenchIcon));
+  const failed = step.status === "error";
+  const running = step.status === "running";
+  const hasDetails =
+    command || target || step.tool?.error || step.tool?.exitCode !== undefined;
+  const row = (
+    <>
+      <Icon
+        aria-hidden="true"
+        className={cn("size-3.5 shrink-0", failed && "text-rose-300")}
+      />
+      <span className="min-w-0 truncate" title={label}>
+        {label}
+      </span>
+      {failed && <span className="shrink-0 text-rose-300">Failed</span>}
+      {running && (
+        <span className="shrink-0 text-sky-200/85">
+          {step.tool?.state === "pending" ? "Queued" : "Running"}
+        </span>
+      )}
+    </>
+  );
+
+  if (!(children || hasDetails)) {
+    return (
+      <div className="flex min-h-6 min-w-0 items-center gap-1 pl-4 text-white/80 text-xs">
+        {row}
+      </div>
+    );
+  }
 
   return (
     <ActivityDisclosure
-      label={
-        <>
-          <Icon
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-sky-200/75"
-          />
-          <span className="flex min-w-0 items-baseline gap-1.5">
-            <span className="shrink-0 font-medium text-white/90">
-              {children ? "Subagent" : label}
-            </span>
-            <span
-              className={cn(
-                "min-w-0 truncate text-white/65",
-                command && "font-mono"
-              )}
-              title={preview}
-            >
-              {preview}
-            </span>
-          </span>
-          {tool && (
-            <span
-              className={cn(
-                "shrink-0 text-[0.68rem]",
-                step.status === "error" ? "text-rose-200" : "text-white/60"
-              )}
-            >
-              {toolStates[tool.state]}
-            </span>
-          )}
-        </>
-      }
+      label={row}
       onToggle={() => disclosures.toggle(step.id)}
       open={disclosures.isOpen(step.id)}
     >
@@ -194,9 +117,9 @@ export function ToolActivityRow({
           {children}
         </div>
       )}
-      <div className="min-w-0 pb-1.5 pl-5">
-        <ToolDetails step={step} />
-      </div>
+      {hasDetails && (
+        <ToolDetails command={command} step={step} target={target} />
+      )}
     </ActivityDisclosure>
   );
 }

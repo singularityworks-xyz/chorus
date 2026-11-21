@@ -10,7 +10,7 @@ import {
 } from "./file-edits";
 import { groupSteps } from "./group-steps";
 import { GroupedStepRow } from "./step-rows";
-import { ToolDetails } from "./tool-activity";
+import { ToolActivityRow } from "./tool-activity";
 import type { AgentStep } from "./types";
 
 const openDetails = { isOpen: () => true, toggle: () => undefined };
@@ -115,7 +115,7 @@ describe("AgentOutputCard before the first provider event", () => {
       summary: "Failed to read",
       tool: {
         error: "No such file",
-        input: "src/example.ts",
+        input: JSON.stringify({ filePath: "src/example.ts" }),
         name: "read",
         state: "error",
       },
@@ -199,17 +199,22 @@ describe("AgentOutputCard before the first provider event", () => {
     expect(markup).toContain('aria-label="Copy response"');
   });
 
-  test("shows the exact command separately from other tool input and output", () => {
+  test("shows the purpose and exact command without raw tool output", () => {
     const command = "  git status --short\ngit diff --stat\n";
     const markup = renderToStaticMarkup(
-      <ToolDetails
+      <ToolActivityRow
+        disclosures={openDetails}
         step={{
           id: "bash-1",
           kind: "tool_call",
           status: "running",
           summary: "Check the workspace",
           tool: {
-            input: JSON.stringify({ command, workdir: "/tmp/project" }),
+            input: JSON.stringify({
+              command,
+              description: "Checking the diff",
+              workdir: "/tmp/project",
+            }),
             name: "bash",
             output: " M app.ts",
             state: "running",
@@ -218,13 +223,12 @@ describe("AgentOutputCard before the first provider event", () => {
       />
     );
 
-    expect(markup).toContain(">Command<div");
+    expect(markup).toContain("Checking the diff");
     expect(markup).toContain('aria-label="Copy command"');
     expect(markup).toContain(`<code>${command}</code>`);
-    expect(markup).toContain(">Input</dt>");
-    expect(markup).toContain("/tmp/project");
+    expect(markup).not.toContain("/tmp/project");
     expect(markup).not.toContain("&quot;command&quot;");
-    expect(markup).toContain(" M app.ts");
+    expect(markup).not.toContain(" M app.ts");
   });
 
   test("shows one availability note when completed reasoning parts are empty", () => {
