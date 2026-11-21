@@ -1,9 +1,12 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Tabs } from "@base-ui/react/tabs";
+import type { BoardViewMode } from "@chorus/contracts";
 import {
   BotIcon,
+  CheckIcon,
   LaptopIcon,
   MicIcon,
+  PanelsTopLeftIcon,
   Settings2Icon,
   XIcon,
 } from "lucide-react";
@@ -39,7 +42,12 @@ const settingsSelectContentClass = sharedDropdownContentClass;
 const settingsSelectItemClass = sharedDropdownItemClass;
 const DEFAULT_SPEECH_VOICE_VALUE = "__default_speech_voice__";
 
-export type SettingsTab = "devices" | "providers" | "voice";
+export type SettingsTab =
+  | "devices"
+  | "providers"
+  | "voice"
+  | "workspace"
+  | "notifications";
 
 interface SettingsMenuProps {
   onOpenChange(open: boolean): void;
@@ -108,6 +116,73 @@ function SettingsInfoCard({
         <div className="mt-1 text-[10px] text-white/40 leading-4">{hint}</div>
       ) : null}
     </div>
+  );
+}
+
+function WorkspaceSettingsPanel({
+  boardViewMode,
+  onBoardViewModeChange,
+}: {
+  boardViewMode: BoardViewMode;
+  onBoardViewModeChange: (mode: BoardViewMode) => void;
+}) {
+  return (
+    <fieldset className="min-w-0">
+      <legend className="font-medium text-[13px] text-white/82">
+        Board layout
+      </legend>
+      <p className="mt-1 text-[11px] text-white/45">
+        Choose how boards are arranged across your workspace.
+      </p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <label className="group flex min-h-28 cursor-pointer items-start gap-3 rounded-xs border border-white/10 bg-white/[0.02] p-4 transition-colors hover:border-white/18 hover:bg-white/[0.04] has-checked:border-cyan-200/35 has-checked:bg-cyan-200/[0.04]">
+          <input
+            checked={boardViewMode === "relaxed"}
+            className="mt-0.5 size-4 accent-cyan-200"
+            name="board-layout"
+            onChange={() => onBoardViewModeChange("relaxed")}
+            type="radio"
+            value="relaxed"
+          />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center justify-between gap-3">
+              <span className="font-medium text-[12px] text-white/88">
+                Relaxed
+              </span>
+              {boardViewMode === "relaxed" && (
+                <CheckIcon className="size-4 text-cyan-200" />
+              )}
+            </span>
+            <span className="mt-1.5 block text-[11px] text-white/46 leading-relaxed">
+              Auto-place boards into a clean, non-overlapping grid.
+            </span>
+          </span>
+        </label>
+        <label className="group flex min-h-28 cursor-pointer items-start gap-3 rounded-xs border border-white/10 bg-white/[0.02] p-4 transition-colors hover:border-white/18 hover:bg-white/[0.04] has-checked:border-cyan-200/35 has-checked:bg-cyan-200/[0.04]">
+          <input
+            checked={boardViewMode === "stacked"}
+            className="mt-0.5 size-4 accent-cyan-200"
+            name="board-layout"
+            onChange={() => onBoardViewModeChange("stacked")}
+            type="radio"
+            value="stacked"
+          />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center justify-between gap-3">
+              <span className="font-medium text-[12px] text-white/88">
+                Stacked
+              </span>
+              {boardViewMode === "stacked" && (
+                <CheckIcon className="size-4 text-cyan-200" />
+              )}
+            </span>
+            <span className="mt-1.5 block text-[11px] text-white/46 leading-relaxed">
+              Layer boards as a deck while keeping every title bar exposed.
+            </span>
+          </span>
+        </label>
+      </div>
+    </fieldset>
   );
 }
 
@@ -195,7 +270,8 @@ export function SettingsMenu({
   open,
   selectedTab: settingsTab,
 }: SettingsMenuProps) {
-  const { preferences, sessionStatus, setSpeechVoiceId } = useWorkspace();
+  const { preferences, sessionStatus, setBoardViewMode, setSpeechVoiceId } =
+    useWorkspace();
   const {
     defaultModelId,
     defaultVoiceId,
@@ -233,13 +309,17 @@ export function SettingsMenu({
     "System default";
   const settingsDescriptionByTab = {
     devices: "Connect a phone or another browser",
+    notifications: "Alerts for agent permissions and questions",
     providers: "Connect providers and choose a model for new runs",
     voice: "Microphone and speech preferences",
+    workspace: "Choose how boards appear on your workspace",
   };
   const settingsTitleByTab = {
     devices: "Devices",
+    notifications: "Notifications",
     providers: "Models & Providers",
     voice: "Voice & Speech",
+    workspace: "Workspace",
   };
   let settingsContent: React.ReactNode;
   if (settingsTab === "providers") {
@@ -272,12 +352,25 @@ export function SettingsMenu({
         voices={voices}
       />
     );
+  } else if (settingsTab === "workspace") {
+    settingsContent = (
+      <WorkspaceSettingsPanel
+        boardViewMode={preferences.boardViewMode}
+        onBoardViewModeChange={setBoardViewMode}
+      />
+    );
   } else {
     settingsContent = <DeviceAccessPanel />;
   }
 
   function changeTab(value: unknown) {
-    if (value === "providers" || value === "voice" || value === "devices") {
+    if (
+      value === "providers" ||
+      value === "voice" ||
+      value === "devices" ||
+      value === "workspace" ||
+      value === "notifications"
+    ) {
       onTabChange(value);
     }
   }
@@ -325,6 +418,11 @@ export function SettingsMenu({
                 icon={MicIcon}
                 label="Voice & Speech"
                 value="voice"
+              />
+              <SettingsTabButton
+                icon={PanelsTopLeftIcon}
+                label="Workspace"
+                value="workspace"
               />
               <SettingsTabButton
                 icon={LaptopIcon}
