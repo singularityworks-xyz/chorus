@@ -32,7 +32,6 @@ function TaskList({
   boardBusy,
   columnId,
   tasks,
-  reviewMode,
   actionStates,
   onApprove,
   onReject,
@@ -55,7 +54,6 @@ function TaskList({
       onReject={onReject}
       onRetry={onRetry}
       onRun={onRun}
-      reviewMode={columnId === "approve" ? reviewMode : "auto"}
       showApprovalControls={columnId === "approve"}
       showDone={columnId === "done"}
       showOutput={columnId === "in_progress"}
@@ -156,7 +154,6 @@ export function KanbanColumnBody({
                 onReject={onReject}
                 onRetry={onRetry}
                 onRun={onRun}
-                reviewMode={reviewMode}
                 tasks={tasks}
               />
             )}

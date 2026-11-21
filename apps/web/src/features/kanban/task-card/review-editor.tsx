@@ -1,13 +1,12 @@
 "use client";
 
 import type { Task } from "@chorus/contracts";
-import { BorderlessFileView } from "@chorus/monaco";
+import { AgentMarkdown } from "../agent-output/agent-markdown";
 
 interface TaskCardReviewEditorProps {
   editedPlan: string;
   isManualReview: boolean;
   onExpandPlan(): void;
-  onPlanChange(plan: string): void;
   onQuestionChange(index: number, value: string): void;
   questionAnswers: string[];
   task: Task;
@@ -17,7 +16,6 @@ export function TaskCardReviewEditor({
   editedPlan,
   isManualReview,
   onExpandPlan,
-  onPlanChange,
   onQuestionChange,
   questionAnswers,
   task,
@@ -28,30 +26,23 @@ export function TaskCardReviewEditor({
 
   return (
     <div className="flex flex-col gap-3 border-white/5 border-t pt-2.5">
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between">
-          <span className="font-medium text-[0.7rem] text-amber-400 uppercase tracking-wider">
-            Plan
-          </span>
+      <section aria-label="Plan" className="min-w-0 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold text-amber-200 text-xs">Plan</h3>
           <button
-            className="rounded-xs border border-white/8 bg-white/5 px-2 py-0.5 text-[0.65rem] text-white/60 transition-colors hover:border-amber-400/30 hover:bg-white/10 hover:text-amber-400"
+            className="min-h-8 rounded-xs border border-white/10 bg-white/5 px-2 font-medium text-white/78 text-xs transition-colors hover:bg-white/10 focus-visible:outline-amber-200"
             onClick={onExpandPlan}
             type="button"
           >
-            Expand
+            Edit plan
           </button>
         </div>
-        <div className="min-h-[120px] w-full overflow-hidden rounded-xs border border-white/10">
-          <BorderlessFileView
-            className="h-full min-h-[120px]"
-            filePath="plan.md"
-            height="120px"
-            language="markdown"
-            onChange={onPlanChange}
-            value={editedPlan}
-          />
-        </div>
-      </div>
+        {editedPlan.trim() ? (
+          <AgentMarkdown className="text-white/78" content={editedPlan} />
+        ) : (
+          <p className="text-white/60 text-xs">No plan was recorded.</p>
+        )}
+      </section>
       {task.questions && task.questions.length > 0 && (
         <div className="flex flex-col gap-2">
           <span className="font-medium text-[0.7rem] text-amber-400 uppercase tracking-wider">
@@ -73,13 +64,6 @@ export function TaskCardReviewEditor({
               />
             </div>
           ))}
-        </div>
-      )}
-      {!task.plan && (
-        <div className="flex flex-col items-center gap-2 py-4 text-center">
-          <span className="text-[0.72rem] text-white/30">
-            Waiting for AI to generate a plan...
-          </span>
         </div>
       )}
       {task.errorMessage && (

@@ -42,6 +42,5 @@ export type KanbanTaskListProps = Pick<
   | "onReject"
   | "onRetry"
   | "onRun"
-  | "reviewMode"
   | "tasks"
 >;

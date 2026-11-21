@@ -4,39 +4,27 @@ import type { Task } from "@chorus/contracts";
 import { CheckIcon, LoaderIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { KanbanTaskActionState } from "../task-actions/types";
-import { ChangedFileRow } from "./diff-summary";
 
 interface TaskCardReviewStatusProps {
-  reviewMode: "manual" | "auto";
   showApprovalControls: boolean;
   task: Task;
 }
 
 export function TaskCardReviewStatus({
-  reviewMode,
   showApprovalControls,
   task,
 }: TaskCardReviewStatusProps) {
+  if (
+    !showApprovalControls ||
+    task.outcome !== "awaiting_review" ||
+    task.reviewApproved !== true
+  ) {
+    return null;
+  }
   return (
-    <>
-      {showApprovalControls &&
-        task.outcome === "awaiting_review" &&
-        task.reviewApproved === true && (
-          <p className="border-white/5 border-t pt-2.5 text-[0.7rem] text-emerald-300/75">
-            Implementation accepted. Waiting for task activity…
-          </p>
-        )}
-      {showApprovalControls &&
-        reviewMode === "auto" &&
-        task.changedFiles &&
-        task.changedFiles.length > 0 && (
-          <div className="flex flex-col gap-1 border-white/5 border-t pt-2.5">
-            {task.changedFiles.map((file) => (
-              <ChangedFileRow file={file} key={file.path} />
-            ))}
-          </div>
-        )}
-    </>
+    <p className="border-white/5 border-t pt-2.5 text-[0.7rem] text-emerald-300/75">
+      Implementation accepted. Waiting for task activity…
+    </p>
   );
 }
 

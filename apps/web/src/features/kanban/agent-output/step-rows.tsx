@@ -2,344 +2,204 @@
 
 import {
   BrainIcon,
-  CheckCircle2Icon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  CopyIcon,
-  FilePenLineIcon,
-  Loader2Icon,
+  CircleAlertIcon,
   MessageSquareIcon,
+  ShieldCheckIcon,
   TerminalIcon,
   WrenchIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { copyTextToClipboard } from "../utils/copy-text-to-clipboard";
+import { AgentMarkdown } from "./agent-markdown";
 import { ChangesBlock } from "./file-edits";
 import type { GroupedStep } from "./group-steps";
-import { StreamedContentPanel } from "./streamed-content-panel";
-import type { AgentStep, AgentStepKind } from "./types";
+import type { AgentStep } from "./types";
 
-const MARKDOWN_REFRESH_INTERVAL_MS = 100;
-const COPY_STATE_PRESENTATION = {
-  copying: {
-    iconClass: "text-white/30",
-    label: "Copy response",
-    title: "Copy response",
-  },
-  copied: {
-    iconClass: "text-emerald-400",
-    label: "Response copied",
-    title: "Response copied",
-  },
-  error: {
-    iconClass: "text-rose-400",
-    label: "Copy response failed",
-    title: "Could not copy. Select the response and copy it manually.",
-  },
-  idle: {
-    iconClass: "text-white/30",
-    label: "Copy response",
-    title: "Copy response",
-  },
-} as const;
-
-function useStreamedMarkdownContent(content: string, isStreaming: boolean) {
-  const [displayedContent, setDisplayedContent] = useState(content);
-  const latestContent = useRef(content);
-  latestContent.current = content;
-
-  useEffect(() => {
-    if (!isStreaming) {
-      setDisplayedContent(latestContent.current);
-      return;
-    }
-
-    setDisplayedContent(latestContent.current);
-    const interval = window.setInterval(() => {
-      setDisplayedContent(latestContent.current);
-    }, MARKDOWN_REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(interval);
-  }, [isStreaming]);
-
-  return isStreaming ? displayedContent : content;
-}
-
-const STEP_META: Record<
-  AgentStepKind,
-  {
-    icon: React.ComponentType<{ className?: string }>;
-    label: string;
-    color: string;
-  }
-> = {
-  thinking: { icon: BrainIcon, label: "Thinking", color: "text-violet-400" },
-  response: {
-    icon: MessageSquareIcon,
-    label: "Response",
-    color: "text-sky-400",
-  },
-  file_edit: {
-    icon: FilePenLineIcon,
-    label: "Edit",
-    color: "text-emerald-400",
-  },
-  tool_call: { icon: WrenchIcon, label: "Tool", color: "text-amber-400" },
-  command: { icon: TerminalIcon, label: "Run", color: "text-white/50" },
+const toolStates: Record<NonNullable<AgentStep["tool"]>["state"], string> = {
+  completed: "Completed",
+  error: "Failed",
+  pending: "Queued",
+  running: "Running",
 };
 
-function GroupedThinkingBlock({
-  group,
-}: {
-  group: NonNullable<Extract<GroupedStep, { kind: "thinking" }>>;
-}) {
-  const isRunning = group.status === "running";
-  const [expanded, setExpanded] = useState(false);
-  const hasContent = group.content && group.content.length > 0;
-  const stepCount = group.sourceSteps.length;
-  const displayedContent = useStreamedMarkdownContent(
-    group.content,
-    isRunning && expanded
-  );
-
+function ToolDetails({ step }: { step: AgentStep }) {
+  const { tool } = step;
+  const details = [
+    ["Input", tool?.input],
+    ["Output", tool?.output ?? step.content],
+    ["Error", tool?.error],
+  ];
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2">
-        {isRunning ? (
-          <Loader2Icon className="size-3 shrink-0 animate-spin text-violet-400/60" />
-        ) : (
-          <CheckCircle2Icon className="size-3 shrink-0 text-white/20" />
-        )}
-
-        <BrainIcon className="size-3 shrink-0 text-violet-400" />
-        <span className="font-medium text-[0.65rem] text-violet-400 uppercase tracking-wider">
-          Thinking
-        </span>
-
-        {stepCount > 1 && (
-          <span className="rounded-xs bg-violet-500/10 px-1.5 py-0.5 font-mono text-[0.6rem] text-violet-300/70">
-            {stepCount}
-          </span>
-        )}
-
-        <span className="min-w-0 flex-1 truncate font-mono text-[0.72rem] text-white/60">
-          {group.summary}
-        </span>
-
-        {hasContent && (
-          <button
-            aria-expanded={expanded}
-            aria-label={`${expanded ? "Collapse" : "Expand"} thinking details`}
-            className="shrink-0 rounded-xs p-0.5 transition-colors hover:bg-white/10"
-            onClick={() => setExpanded(!expanded)}
-            type="button"
-          >
-            {expanded ? (
-              <ChevronDownIcon className="size-3 text-white/30" />
-            ) : (
-              <ChevronRightIcon className="size-3 text-white/20" />
-            )}
-          </button>
-        )}
-      </div>
-
-      {expanded && hasContent && (
-        <StreamedContentPanel
-          className="border-violet-500/10 bg-violet-500/[0.03] text-violet-300/60"
-          content={displayedContent}
-          kind="thinking"
-        />
-      )}
-    </div>
-  );
-}
-
-function GroupedResponseBlock({
-  group,
-}: {
-  group: {
-    kind: "response";
-    id: string;
-    status: AgentStep["status"];
-    summary: string;
-    content: string;
-    sourceSteps: AgentStep[];
-  };
-}) {
-  const isRunning = group.status === "running";
-  const [expanded, setExpanded] = useState(false);
-  const [copyState, setCopyState] = useState<
-    "idle" | "copying" | "copied" | "error"
-  >("idle");
-  const copyTimeout = useRef<number | null>(null);
-  const mounted = useRef(false);
-  const copyPresentation = COPY_STATE_PRESENTATION[copyState];
-  const hasContent = group.content && group.content.length > 0;
-  const stepCount = group.sourceSteps.length;
-  const displayedContent = useStreamedMarkdownContent(
-    group.content,
-    isRunning && expanded
-  );
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      if (copyTimeout.current !== null) {
-        window.clearTimeout(copyTimeout.current);
-        copyTimeout.current = null;
-      }
-    };
-  }, []);
-
-  async function handleCopy() {
-    if (!group.content || copyState === "copying") {
-      return;
-    }
-
-    if (copyTimeout.current !== null) {
-      window.clearTimeout(copyTimeout.current);
-      copyTimeout.current = null;
-    }
-
-    setCopyState("copying");
-    try {
-      await copyTextToClipboard(
-        group.content,
-        typeof navigator === "undefined" ? undefined : navigator.clipboard
-      );
-      if (!mounted.current) {
-        return;
-      }
-      setCopyState("copied");
-      copyTimeout.current = window.setTimeout(() => {
-        setCopyState("idle");
-        copyTimeout.current = null;
-      }, 2000);
-    } catch {
-      if (mounted.current) {
-        setCopyState("error");
-      }
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2">
-        {isRunning ? (
-          <Loader2Icon className="size-3 shrink-0 animate-spin text-sky-400/60" />
-        ) : (
-          <CheckCircle2Icon className="size-3 shrink-0 text-white/20" />
-        )}
-
-        <MessageSquareIcon className="size-3 shrink-0 text-sky-400" />
-        <span className="font-medium text-[0.65rem] text-sky-400 uppercase tracking-wider">
-          Response
-        </span>
-
-        {stepCount > 1 && (
-          <span className="rounded-xs bg-sky-500/10 px-1.5 py-0.5 font-mono text-[0.6rem] text-sky-300/70">
-            {stepCount}
-          </span>
-        )}
-
-        <span className="min-w-0 flex-1 truncate font-mono text-[0.72rem] text-white/60">
-          {group.summary}
-        </span>
-
-        {hasContent && (
-          <>
-            <button
-              aria-label={copyPresentation.label}
-              className="shrink-0 rounded-xs p-0.5 transition-colors hover:bg-white/10 disabled:cursor-wait"
-              disabled={copyState === "copying"}
-              onClick={handleCopy}
-              title={copyPresentation.title}
-              type="button"
-            >
-              <CopyIcon className={cn("size-3", copyPresentation.iconClass)} />
-            </button>
-            <button
-              aria-expanded={expanded}
-              aria-label={`${expanded ? "Collapse" : "Expand"} response`}
-              className="shrink-0 rounded-xs p-0.5 transition-colors hover:bg-white/10"
-              onClick={() => setExpanded(!expanded)}
-              type="button"
-            >
-              {expanded ? (
-                <ChevronDownIcon className="size-3 text-white/30" />
-              ) : (
-                <ChevronRightIcon className="size-3 text-white/20" />
+    <dl className="ml-5 space-y-2">
+      {details.map(([label, value]) =>
+        value ? (
+          <div key={label}>
+            <dt className="mb-1 font-medium text-[0.68rem] text-white/65">
+              {label}
+            </dt>
+            <dd
+              className={cn(
+                "wrap-anywhere whitespace-pre-wrap rounded-xs bg-black/20 p-2 font-mono text-[0.7rem] leading-relaxed",
+                label === "Error" ? "text-rose-200" : "text-white/78"
               )}
-            </button>
-          </>
-        )}
-      </div>
-
-      {copyState === "error" && (
-        <p className="ml-5 text-[0.65rem] text-rose-300/85" role="alert">
-          Could not copy the response. Select the text and copy it manually.
-        </p>
+            >
+              {value}
+            </dd>
+          </div>
+        ) : null
       )}
-      {copyState === "copied" && (
-        <span className="sr-only" role="status">
-          Response copied to clipboard.
-        </span>
-      )}
-
-      {expanded && hasContent && (
-        <StreamedContentPanel
-          className="border-sky-500/10 bg-sky-500/[0.03] text-sky-300/70"
-          content={displayedContent}
-          kind="response"
-        />
-      )}
-    </div>
+    </dl>
   );
 }
 
 function ToolCallRow({ step }: { step: AgentStep }) {
-  const meta = STEP_META[step.kind];
-  const Icon = meta.icon;
-  const isRunning = step.status === "running";
-
+  const { tool } = step;
+  const Icon = step.kind === "command" ? TerminalIcon : WrenchIcon;
+  const status = tool ? toolStates[tool.state] : undefined;
   return (
-    <div className="flex items-center gap-2">
-      {isRunning ? (
-        <Loader2Icon className="size-3 shrink-0 animate-spin text-white/40" />
-      ) : (
-        <CheckCircle2Icon className="size-3 shrink-0 text-white/20" />
-      )}
-
-      <Icon className={cn("size-3 shrink-0", meta.color)} />
-      <span
-        className={cn(
-          "font-medium text-[0.65rem] uppercase tracking-wider",
-          meta.color
+    <div className="space-y-1.5">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
+        <Icon
+          aria-hidden="true"
+          className="size-3.5 shrink-0 self-center text-amber-300"
+        />
+        <span className="font-medium text-amber-200">
+          {tool?.name ?? (step.kind === "command" ? "Command" : "Tool call")}
+        </span>
+        <span className="wrap-anywhere min-w-0 flex-1 text-white/80">
+          {tool ? tool.title : step.summary}
+        </span>
+        {status && (
+          <span
+            className={
+              step.status === "error" ? "text-rose-200" : "text-white/55"
+            }
+          >
+            {status}
+          </span>
         )}
-      >
-        {meta.label}
-      </span>
-
-      <span className="min-w-0 flex-1 truncate font-mono text-[0.72rem] text-white/60">
-        {step.summary}
-      </span>
+      </div>
+      <ToolDetails step={step} />
     </div>
   );
 }
 
-export function GroupedStepRow({ group }: { group: GroupedStep }) {
+function TextStepRow({
+  group,
+  isActive,
+}: {
+  group: Extract<GroupedStep, { kind: "thinking" | "response" }>;
+  isActive: boolean;
+}) {
+  const [copyState, setCopyState] = useState<"copied" | "error" | "idle">(
+    "idle"
+  );
+  const step = group.sourceSteps[0];
+  const approval = step.approvalKind ?? legacyApprovalKind(step.id);
+  const failed = group.status === "error";
+  const isThinking = group.kind === "thinking";
+  let Icon = isThinking ? BrainIcon : MessageSquareIcon;
+  let label = isThinking ? "Reasoning" : "Response";
+  if (approval) {
+    Icon = ShieldCheckIcon;
+    label = group.summary;
+  } else if (failed) {
+    Icon = CircleAlertIcon;
+    label = "Error";
+  }
+  const content = approval ? "" : group.content || group.summary;
+
+  async function copy() {
+    try {
+      await copyTextToClipboard(content, navigator.clipboard);
+      setCopyState("copied");
+    } catch {
+      setCopyState("error");
+    }
+  }
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-2 text-xs">
+        <Icon
+          aria-hidden="true"
+          className={cn(
+            "size-3.5 shrink-0",
+            failed ? "text-rose-300" : "text-sky-200/75"
+          )}
+        />
+        <span
+          className={cn(
+            "font-medium",
+            failed ? "text-rose-200" : "text-white/85"
+          )}
+        >
+          {label}
+        </span>
+        {isActive && group.status === "running" && !approval && (
+          <>
+            <span
+              aria-hidden="true"
+              className="size-1.5 rounded-full bg-sky-300 motion-safe:animate-pulse"
+            />
+            <span className="sr-only">Live</span>
+          </>
+        )}
+        {group.kind === "response" && !approval && !failed && content && (
+          <button
+            aria-label="Copy response"
+            className="ml-auto rounded-xs px-1.5 py-1 text-white/60 hover:bg-white/8 hover:text-white focus-visible:outline-sky-300"
+            onClick={copy}
+            type="button"
+          >
+            {copyState === "copied" ? "Copied" : "Copy"}
+          </button>
+        )}
+      </div>
+      {content && (
+        <AgentMarkdown className="ml-5 text-white/78" content={content} />
+      )}
+      {copyState === "error" && (
+        <p className="ml-5 text-rose-200 text-xs" role="alert">
+          Could not copy the response. Select and copy the text.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function legacyApprovalKind(stepId: string) {
+  if (stepId.startsWith("permission.asked-")) {
+    return "permission";
+  }
+  if (stepId.startsWith("question.asked-")) {
+    return "question";
+  }
+}
+
+export function GroupedStepRow({
+  group,
+  isActive,
+}: {
+  group: GroupedStep;
+  isActive: boolean;
+}) {
   switch (group.kind) {
     case "thinking":
-      return <GroupedThinkingBlock group={group} />;
     case "response":
-      return <GroupedResponseBlock group={group} />;
+      return <TextStepRow group={group} isActive={isActive} />;
     case "file_edit":
-      return <ChangesBlock step={group.step} />;
+      return (
+        <div className="space-y-1.5">
+          <ChangesBlock step={group.step} />
+          {group.step.tool && <ToolDetails step={group.step} />}
+        </div>
+      );
     case "tool_call":
     case "command":
       return <ToolCallRow step={group.step} />;
     default:
-      return null;
+      return group satisfies never;
   }
 }

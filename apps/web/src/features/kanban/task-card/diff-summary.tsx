@@ -1,16 +1,7 @@
 "use client";
 
 import type { Task } from "@chorus/contracts";
-import {
-  BrainIcon,
-  CogIcon,
-  MessageSquareIcon,
-  PlusIcon,
-  TerminalIcon,
-  WrenchIcon,
-  XIcon,
-} from "lucide-react";
-import { type GroupedStep, groupSteps } from "../agent-output/group-steps";
+import { PlusIcon, XIcon } from "lucide-react";
 import type { AgentStep } from "../agent-output/types";
 import type { ChangedFile } from "../types";
 
@@ -56,18 +47,25 @@ export function computeDiffTotals(steps: AgentStep[]): {
 }
 
 export function getTaskDiffSummary(task: Task) {
-  if (task.run) {
+  const changesFromRun = task.run ? extractChangedFiles(task.run.steps) : [];
+  if (task.run && changesFromRun.length > 0) {
     return {
-      changedFiles: extractChangedFiles(task.run.steps),
+      changedFiles: changesFromRun,
       diffTotals: computeDiffTotals(task.run.steps),
     };
   }
 
+  const changedFiles = task.changedFiles ?? [];
+
   return {
-    changedFiles: task.changedFiles ?? [],
+    changedFiles,
     diffTotals: {
-      added: task.linesAdded ?? 0,
-      removed: task.linesRemoved ?? 0,
+      added:
+        task.linesAdded ??
+        changedFiles.reduce((total, file) => total + file.added, 0),
+      removed:
+        task.linesRemoved ??
+        changedFiles.reduce((total, file) => total + file.removed, 0),
     },
   };
 }
@@ -113,58 +111,6 @@ export function ChangedFileRow({ file }: { file: ChangedFile }) {
   );
 }
 
-function DoneStepRow({ step }: { step: AgentStep }) {
-  const kindIcons: Record<AgentStep["kind"], React.ReactNode> = {
-    thinking: <BrainIcon className="size-3 text-white/30" />,
-    response: <MessageSquareIcon className="size-3 text-white/30" />,
-    tool_call: <WrenchIcon className="size-3 text-white/30" />,
-    file_edit: <CogIcon className="size-3 text-white/30" />,
-    command: <TerminalIcon className="size-3 text-white/30" />,
-  };
-
-  return (
-    <div className="flex items-start gap-1.5">
-      <span className="mt-0.5 shrink-0">{kindIcons[step.kind] ?? "•"}</span>
-      <span className="min-w-0 flex-1 font-mono text-[0.68rem] text-white/50 leading-relaxed">
-        {step.summary}
-      </span>
-    </div>
-  );
-}
-
-export function DoneGroupedStepRow({ group }: { group: GroupedStep }) {
-  switch (group.kind) {
-    case "thinking":
-    case "response":
-      return (
-        <div className="flex items-start gap-1.5">
-          <span className="mt-0.5 shrink-0">
-            {group.kind === "thinking" ? (
-              <BrainIcon className="size-3 text-white/30" />
-            ) : (
-              <MessageSquareIcon className="size-3 text-white/30" />
-            )}
-          </span>
-          <span className="min-w-0 flex-1 font-mono text-[0.68rem] text-white/50 leading-relaxed">
-            {group.summary}
-          </span>
-          {group.sourceSteps.length > 1 && (
-            <span className="rounded-xs bg-white/5 px-1 py-0.5 font-mono text-[0.55rem] text-white/25">
-              ×{group.sourceSteps.length}
-            </span>
-          )}
-        </div>
-      );
-    case "file_edit":
-      return <DoneStepRow step={group.step} />;
-    case "tool_call":
-    case "command":
-      return <DoneStepRow step={group.step} />;
-    default:
-      return null;
-  }
-}
-
 export function TaskCardDiffSection({
   changedFiles,
   diffTotals,
@@ -197,58 +143,6 @@ export function TaskCardDiffSection({
           changed
         </span>
       </div>
-    </div>
-  );
-}
-
-export function TaskCardDoneSummary({
-  changedFiles,
-  diffTotals,
-  showDone,
-  task,
-}: {
-  changedFiles: ChangedFile[];
-  diffTotals: { added: number; removed: number };
-  showDone: boolean;
-  task: Task;
-}) {
-  if (!showDone) {
-    return null;
-  }
-
-  return (
-    <div className="flex flex-col gap-2.5 border-white/5 border-t pt-2.5">
-      {task.errorMessage && (
-        <p
-          className="rounded-xs border border-rose-500/15 bg-rose-500/[0.03] px-2.5 py-2 text-[0.68rem] text-rose-300/85 leading-relaxed"
-          role="status"
-        >
-          {task.errorMessage}
-        </p>
-      )}
-      {task.run && task.run.steps.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          {groupSteps(task.run.steps).map((group) => (
-            <DoneGroupedStepRow
-              group={group}
-              key={
-                group.kind === "thinking" || group.kind === "response"
-                  ? group.id
-                  : group.step.id
-              }
-            />
-          ))}
-        </div>
-      )}
-      {!task.run && task.summary && (
-        <p className="text-[0.72rem] text-white/38 leading-relaxed">
-          {task.summary}
-        </p>
-      )}
-      <TaskCardDiffSection
-        changedFiles={changedFiles}
-        diffTotals={diffTotals}
-      />
     </div>
   );
 }
