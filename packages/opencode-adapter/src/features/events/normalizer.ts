@@ -1,9 +1,9 @@
 import type { Event as OCEvent } from "@opencode-ai/sdk/v2";
-import { extractFileDiff } from "./normalizer/file-diff";
 import {
   hasAssistantMessage,
   recordAssistantMessage,
 } from "./normalizer/message-tracking";
+import { normalizeAssistantPart } from "./normalizer/parts";
 import type {
   NormalizedActivity,
   NormalizedAgentEvent,
@@ -22,44 +22,7 @@ function normalizeMessagePartUpdated(
     return { ...base, sessionID };
   }
 
-  if (part.type === "text") {
-    return {
-      ...base,
-      sessionID,
-      activity: "writing",
-      messageID,
-      partID: part.id,
-      partType: "text",
-      text: part.text,
-    };
-  }
-  if (part.type === "tool") {
-    const state = part.state;
-    const fileDiff = extractFileDiff(part.tool, state);
-    return {
-      ...base,
-      sessionID,
-      activity: state.status === "running" ? "thinking" : "writing",
-      messageID,
-      partID: part.id,
-      partType: "tool",
-      toolName: part.tool,
-      toolState: state.status,
-      fileDiff,
-    };
-  }
-  if (part.type === "reasoning") {
-    return {
-      ...base,
-      sessionID,
-      activity: "thinking",
-      messageID,
-      partID: part.id,
-      partType: "reasoning",
-      text: part.text,
-    };
-  }
-  return { ...base, sessionID };
+  return normalizeAssistantPart({ ...base, sessionID, messageID }, part);
 }
 
 function normalizeMessagePartDelta(
@@ -71,7 +34,10 @@ function normalizeMessagePartDelta(
   const sessionID = props.sessionID;
   const messageID = props.messageID;
 
-  if (!hasAssistantMessage(scope, sessionID, messageID)) {
+  if (
+    props.field !== "text" ||
+    !hasAssistantMessage(scope, sessionID, messageID)
+  ) {
     return { ...base, sessionID };
   }
 

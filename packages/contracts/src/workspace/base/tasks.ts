@@ -16,6 +16,7 @@ export const agentStepStatusSchema = z.union([
 ]);
 
 export const agentStepSchema = z.object({
+  approvalKind: z.enum(["permission", "question"]).optional(),
   content: z.string().optional(),
   filePath: z.string().optional(),
   id: z.string().min(1),
@@ -26,6 +27,16 @@ export const agentStepSchema = z.object({
   originalContent: z.string().optional(),
   status: agentStepStatusSchema,
   summary: z.string().min(1),
+  tool: z
+    .object({
+      error: z.string().optional(),
+      input: z.string().optional(),
+      name: z.string().min(1),
+      output: z.string().optional(),
+      state: z.enum(["pending", "running", "completed", "error"]),
+      title: z.string().optional(),
+    })
+    .optional(),
 });
 
 export const agentRunContextSchema = z.object({
@@ -161,6 +172,16 @@ export const workspaceColumnIdSchema = z.enum([
 ]);
 
 export type AgentStep = z.infer<typeof agentStepSchema>;
+
+export function isAgentResponseStep(step: AgentStep): boolean {
+  return (
+    step.kind === "response" &&
+    step.status !== "error" &&
+    !step.approvalKind &&
+    !step.id.startsWith("permission.asked-") &&
+    !step.id.startsWith("question.asked-")
+  );
+}
 
 export type AgentRunContext = z.infer<typeof agentRunContextSchema>;
 

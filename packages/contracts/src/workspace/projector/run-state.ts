@@ -1,5 +1,6 @@
 import type { WorkspaceBoard } from "../base/boards";
 import type { AgentRunContext, AgentStep, Task } from "../base/tasks";
+import { isAgentResponseStep } from "../base/tasks";
 import { withTaskUpdated } from "./task-state";
 
 const SUMMARY_MAX = 72;
@@ -50,7 +51,9 @@ export function upsertStep(
 
   const steps = run.steps
     .map((entry) =>
-      entry.status === "running" ? { ...entry, status: "done" as const } : entry
+      entry.status === "running" && !entry.tool
+        ? { ...entry, status: "done" as const }
+        : entry
     )
     .concat(step);
 
@@ -99,17 +102,10 @@ export function appendDelta(
 }
 
 export function extractPlanFromSteps(steps: AgentStep[]): string | null {
-  const responseSteps = steps.filter(
-    (step) => step.kind === "response" || step.kind === "thinking"
-  );
-
-  if (responseSteps.length === 0) {
-    return null;
-  }
-
-  const plan = responseSteps
-    .map((step) => step.content ?? step.summary)
-    .filter((part): part is string => Boolean(part))
+  const plan = steps
+    .filter(isAgentResponseStep)
+    .map((step) => step.content)
+    .filter((part): part is string => Boolean(part?.trim()))
     .join("\n\n");
 
   return plan.length > 0 ? plan : null;

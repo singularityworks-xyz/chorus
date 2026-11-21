@@ -69,6 +69,39 @@ describe("history", () => {
     expect(normalizeEvent(delta, "engine-b").delta).toBeUndefined();
   });
 
+  test("recovers tool failures as detail without reporting a session failure", () => {
+    const sessionID = "sess-history";
+    const message = assistantMessageUpdated(sessionID, "msg-history");
+    const [event] = normalizeSessionHistory(sessionID, [
+      {
+        info: message.properties.info,
+        parts: [
+          {
+            callID: "call-history",
+            id: "part-history",
+            messageID: "msg-history",
+            sessionID,
+            state: {
+              error: "File was not found",
+              input: { filePath: "notes.txt" },
+              status: "error",
+              time: { end: 1235, start: 1234 },
+            },
+            tool: "read",
+            type: "tool",
+          },
+        ],
+      },
+    ]);
+    expect(event.activity).toBe("writing");
+    expect(event.tool).toMatchObject({
+      error: "File was not found",
+      input: JSON.stringify({ filePath: "notes.txt" }, null, 2),
+      name: "read",
+      state: "error",
+    });
+  });
+
   test("an unrecorded parent message drops part content instead of guessing", () => {
     const raw = {
       id: "evt-orphan",

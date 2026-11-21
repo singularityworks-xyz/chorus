@@ -40,8 +40,7 @@ describe("normalization", () => {
     const [step] = toWorkspaceEvents(
       agentEvent({
         activity: "idle",
-        toolName: "bash",
-        toolState: "completed",
+        tool: { name: "bash", state: "completed" },
         partID: "p2",
       }),
       { boardId: BOARD, taskId: TASK }
@@ -58,7 +57,7 @@ describe("normalization", () => {
     const [step] = toWorkspaceEvents(
       agentEvent({
         activity: "idle",
-        toolName: "edit",
+        tool: { name: "edit", state: "completed" },
         partID: "p3",
         fileDiff: {
           additions: 3,

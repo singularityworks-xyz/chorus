@@ -70,7 +70,7 @@ describe("formatting via the public API", () => {
       ts: T0,
       boardId: BOARD,
     });
-    expect(columnOf(next, "approve")[0].plan).toBe("one\n\ntwo");
+    expect(columnOf(next, "approve")[0].plan).toBe("two");
   });
 
   test("a manual-review idle with no prose yields no plan", () => {

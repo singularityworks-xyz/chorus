@@ -21,16 +21,22 @@ function stepIdFor(event: NormalizedAgentEvent): string {
   return `${event.type}-${event.timestamp}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function makeToolStep(event: NormalizedAgentEvent): AgentStep {
+function makeToolStep(
+  event: NormalizedAgentEvent,
+  tool: NonNullable<NormalizedAgentEvent["tool"]>
+): AgentStep {
+  const statusByToolState = {
+    pending: "running",
+    running: "running",
+    completed: "done",
+    error: "error",
+  } satisfies Record<typeof tool.state, AgentStep["status"]>;
   const step: AgentStep = {
     id: stepIdFor(event),
     kind: "tool_call",
-    status: event.activity === "error" ? "error" : "done",
-    summary: summaryOr(
-      `${event.toolName}${event.toolState ? ` · ${event.toolState}` : ""}`,
-      "Tool call"
-    ),
-    content: event.text,
+    status: statusByToolState[tool.state],
+    summary: summaryOr(tool.title, `${tool.name} · ${tool.state}`),
+    tool,
   };
 
   if (event.fileDiff) {
@@ -46,47 +52,45 @@ function makeToolStep(event: NormalizedAgentEvent): AgentStep {
 }
 
 function buildStep(event: NormalizedAgentEvent): AgentStep | null {
-  if (event.toolName) {
-    return makeToolStep(event);
+  if (event.tool) {
+    return makeToolStep(event, event.tool);
   }
 
-  if (event.activity === "thinking") {
-    return {
-      id: stepIdFor(event),
-      kind: "thinking",
-      status: "running",
-      summary: summaryOr(event.text, "Thinking"),
-      content: event.text,
-    };
+  if (event.type === "session.status") {
+    return null;
   }
 
-  if (event.activity === "writing") {
+  if (event.activity === "thinking" || event.activity === "writing") {
+    const thinking = event.activity === "thinking";
     return {
       id: stepIdFor(event),
-      kind: "response",
-      status: "running",
-      summary: summaryOr(event.text, "Streaming response"),
+      kind: thinking ? "thinking" : "response",
+      status: event.partComplete ? "done" : "running",
+      summary: summaryOr(
+        event.text,
+        thinking ? "Thinking" : "Streaming response"
+      ),
       content: event.text,
     };
   }
 
   if (event.activity === "waiting_for_approval") {
     return {
+      approvalKind: "permission",
       id: stepIdFor(event),
       kind: "response",
       status: "running",
       summary: "Awaiting approval",
-      content: event.permissionID,
     };
   }
 
   if (event.activity === "waiting_for_question") {
     return {
+      approvalKind: "question",
       id: stepIdFor(event),
       kind: "response",
       status: "running",
       summary: summaryOr(event.questions?.[0]?.header, "Question"),
-      content: event.questionID,
     };
   }
 

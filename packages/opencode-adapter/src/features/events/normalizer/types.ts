@@ -35,6 +35,7 @@ export interface NormalizedAgentEvent {
   error?: string;
   fileDiff?: FileDiffInfo;
   messageID?: string;
+  partComplete?: boolean;
   partID?: string;
   partType?: "text" | "reasoning" | "tool";
   permission?: string;
@@ -45,9 +46,17 @@ export interface NormalizedAgentEvent {
   sourceEventId?: string;
   text?: string;
   timestamp: number;
-  toolName?: string;
-  toolState?: string;
+  tool?: NormalizedToolCall;
   type: string;
+}
+
+export interface NormalizedToolCall {
+  error?: string;
+  input?: string;
+  name: string;
+  output?: string;
+  state: Extract<Part, { type: "tool" }>["state"]["status"];
+  title?: string;
 }
 
 export interface SessionMessageWithParts {
