@@ -7,6 +7,8 @@ import { signIn, test } from "./workspace-fixture";
 const boardTitle = "Board activity walkthrough";
 const taskTitle = "Improve the board activity panel";
 const finalToolOutput = "Line 28: exported board configuration";
+const thinkingLabel =
+  /Thinking|Triangulating|Connecting the dots|Working through it/;
 
 async function advance(
   action: "enable" | "tool" | "delta" | "response" | "complete"
@@ -65,6 +67,7 @@ async function selectBoard(page: Page, mobile: boolean) {
       await chip.click();
     }
     await expect(page.getByRole("heading", { name: boardTitle })).toBeVisible();
+    await page.getByRole("button", { name: "Create Task" }).tap();
   } else {
     await page.getByRole("combobox").click();
     await page.getByRole("option", { name: boardTitle }).click();
@@ -100,6 +103,9 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
   const log = page.getByRole("region", { name: "Run activity log" });
   await expect(showActivity).toHaveAttribute("aria-expanded", "false");
   await expect(log).toHaveCount(0);
+  await expect(showActivity).toContainText(thinkingLabel);
+  await showActivity.scrollIntoViewIfNeeded();
+  await capture(page, testInfo.project.name, "working-thinking");
   await advance("tool");
   await expect(showActivity).toContainText("Reading a file");
   await showActivity.scrollIntoViewIfNeeded();
@@ -126,6 +132,11 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
     )
     .toBeLessThan(3);
   await log.scrollIntoViewIfNeeded();
+  if (mobile) {
+    await log.evaluate((element) =>
+      element.scrollIntoView({ block: "center" })
+    );
+  }
   await capture(page, testInfo.project.name, "working-expanded");
   await log.evaluate((element) => {
     element.scrollTop = 0;
@@ -148,7 +159,63 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
   await expect(log).toHaveCount(0);
   await expect(showActivity).toHaveAttribute("aria-expanded", "false");
   await showActivity.scrollIntoViewIfNeeded();
+  const implement = page.getByRole("button", { name: "Finalize & Implement" });
+  if (mobile) {
+    await implement.evaluate((element) =>
+      element.scrollIntoView({ block: "center" })
+    );
+  }
   await capture(page, testInfo.project.name, "review");
+  const editPlan = plan.getByRole("button", { name: "Edit plan" });
+  if (!mobile) {
+    await editPlan.focus();
+    await editPlan.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Implementation Plan" });
+    await expect(dialog).toBeVisible();
+    await expect
+      .poll(() =>
+        dialog.evaluate((element) => element.contains(document.activeElement))
+      )
+      .toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(editPlan).toBeFocused();
+  }
   await showActivity.click();
   await expect(log).toContainText(finalToolOutput);
+
+  await implement.click();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Stop", exact: true })
+  ).toBeVisible();
+  await advance("complete");
+  const result = page.getByRole("region", { name: "Result" });
+  await expect(
+    result.getByRole("heading", { name: "Build complete" })
+  ).toBeVisible();
+  await expect(result.getByText("live log", { exact: true })).toBeVisible();
+  await expect(result).not.toContainText("Implementation plan");
+  await expect(log).toHaveCount(0);
+  await expect(showActivity).toHaveAttribute("aria-expanded", "false");
+  await showActivity.scrollIntoViewIfNeeded();
+  if (mobile) {
+    const lanes = page.getByTestId("mobile-lanes");
+    await lanes.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await expect
+      .poll(() =>
+        showActivity.evaluate((element) => {
+          const clearance = Number.parseFloat(
+            getComputedStyle(document.documentElement).getPropertyValue(
+              "--chorus-composer-clearance"
+            )
+          );
+          return element.getBoundingClientRect().bottom + clearance;
+        })
+      )
+      .toBeLessThanOrEqual((page.viewportSize()?.height ?? 0) + 1);
+  }
+  await capture(page, testInfo.project.name, "done");
 });

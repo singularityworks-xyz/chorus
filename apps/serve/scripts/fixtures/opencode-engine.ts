@@ -148,7 +148,7 @@ export function startScriptedEngine({
     action: Exclude<z.infer<typeof activityAction>, "enable">
   ) {
     const entry = activitySession;
-    if (!(entry?.busy && entry.canStreamReasoning)) {
+    if (!(entry?.busy && (entry.canStreamReasoning || entry.approved))) {
       return new Response(null, { status: 409 });
     }
     const sessionID = entry.session.id;
@@ -193,7 +193,9 @@ export function startScriptedEngine({
       });
     } else {
       entry.text =
-        "## Implementation plan\n\n- Update the board activity panel.\n- Verify **live output** and review.";
+        entry.currentAgent === "plan"
+          ? "## Implementation plan\n\n- Update the board activity panel.\n- Verify **live output** and review."
+          : "## Build complete\n\nUpdated the activity panel and verified the **live log**.";
       emit(entry.session.directory, {
         id: eventId(),
         type: "message.part.updated",

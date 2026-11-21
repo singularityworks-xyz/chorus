@@ -96,8 +96,8 @@ test.describe("agent lifecycle", () => {
       await approve.click();
       await expect(approve).toHaveCount(0);
       await expect(
-        page.getByText("Thinking", { exact: true }).first()
-      ).toBeVisible();
+        page.getByRole("button", { name: "Show run activity" })
+      ).toHaveAttribute("aria-expanded", "false");
     }
   });
 
