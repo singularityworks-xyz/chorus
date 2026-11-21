@@ -1,3 +1,4 @@
+import { Popover } from "@base-ui/react/popover";
 import { Settings } from "lucide-react";
 import { useState } from "react";
 import {
@@ -5,13 +6,6 @@ import {
   sharedDropdownItemClass,
   sharedDropdownTriggerClass,
 } from "@/components/ui/dropdown-aesthetics";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Select,
   SelectContent,
@@ -27,7 +21,10 @@ import { useWorkspace } from "@/features/workspace/workspace-context";
 import { useVoiceConfig } from "@/hooks/use-voice-config";
 import { cn } from "@/lib/utils";
 
-const settingsPanelClass = cn(sharedDropdownContentClass, "w-[22rem] p-2");
+const settingsPanelClass = cn(
+  sharedDropdownContentClass,
+  "max-h-(--available-height) w-[22rem] max-w-(--available-width) overflow-y-auto rounded-xs border p-2 outline-none"
+);
 const settingsSelectTriggerClass = cn(
   sharedDropdownTriggerClass,
   "h-8 w-full justify-between text-white/84"
@@ -200,6 +197,7 @@ export function SettingsMenu() {
     configuredProviderIDs,
     connectedProviderCount,
     configureCredentialProvider,
+    configureProviderApiKey,
     isLoading: isLoadingProviderStatus,
     openOpencodeAuthLogin,
     openOpencodeModels,
@@ -240,6 +238,7 @@ export function SettingsMenu() {
         configuredProviderIDs={configuredProviderIDs}
         connectedProviderCount={connectedProviderCount}
         isLoading={isLoadingProviderStatus}
+        onConfigureApiKey={configureProviderApiKey}
         onConfigureCredentialProvider={configureCredentialProvider}
         onOpenOpencodeAuthLogin={openOpencodeAuthLogin}
         onOpenOpencodeModels={openOpencodeModels}
@@ -265,74 +264,76 @@ export function SettingsMenu() {
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
+    <Popover.Root>
+      <Popover.Trigger
         aria-label="Settings"
         className="group relative flex h-12 w-12 items-center justify-center text-zinc-300 transition duration-300 hover:text-white"
       >
         <div className="absolute inset-[5px] rounded-none border border-white/8 bg-zinc-900/80 transition duration-300 group-hover:border-cyan-300/18 group-hover:bg-zinc-900" />
         <Settings className="relative z-10 h-4 w-4 transition duration-300 group-hover:rotate-45" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className={settingsPanelClass}>
-        <DropdownMenuGroup>
-          <div className="border-white/6 border-b px-1 pb-2">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <DropdownMenuLabel className="px-0 py-0 text-[10px] text-white/32 uppercase tracking-[0.22em]">
-                  Settings
-                </DropdownMenuLabel>
-                <div className="mt-1 font-medium text-[13px] text-white/95">
-                  {settingsTitleByTab[settingsTab]}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner align="end" className="z-50" sideOffset={4}>
+          <Popover.Popup className={settingsPanelClass}>
+            <div className="border-white/6 border-b px-1 pb-2">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[10px] text-white/32 uppercase tracking-[0.22em]">
+                    Settings
+                  </div>
+                  <Popover.Title className="mt-1 font-medium text-[13px] text-white/95">
+                    {settingsTitleByTab[settingsTab]}
+                  </Popover.Title>
+                  <div className="mt-1 truncate text-[10px] text-white/42">
+                    {settingsDescriptionByTab[settingsTab]}
+                  </div>
                 </div>
-                <div className="mt-1 truncate text-[10px] text-white/42">
-                  {settingsDescriptionByTab[settingsTab]}
-                </div>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center border border-white/8 bg-white/[0.03] text-white/72">
+                  <Settings className="size-3.5" />
+                </span>
               </div>
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center border border-white/8 bg-white/[0.03] text-white/72">
-                <Settings className="size-3.5" />
-              </span>
-            </div>
-            <div className="mt-2 grid grid-cols-3 gap-1.5">
-              <SettingsTabButton
-                active={settingsTab === "providers"}
-                onClick={() => setSettingsTab("providers")}
-              >
-                Providers
-              </SettingsTabButton>
-              <SettingsTabButton
-                active={settingsTab === "voice"}
-                onClick={() => setSettingsTab("voice")}
-              >
-                Voice & Speech
-              </SettingsTabButton>
-              <SettingsTabButton
-                active={settingsTab === "devices"}
-                onClick={() => setSettingsTab("devices")}
-              >
-                Devices
-              </SettingsTabButton>
-            </div>
-            {settingsTab === "providers" ? (
               <div className="mt-2 grid grid-cols-3 gap-1.5">
-                <SettingsMetric
-                  label="Authenticated"
-                  value={settingsError ? "—" : connectedProviderCount}
-                />
-                <SettingsMetric
-                  label="Providers"
-                  value={settingsError ? "—" : providerStatus.length}
-                />
-                <SettingsMetric
-                  label="Stored"
-                  value={settingsError ? "—" : storedCredentials.length}
-                />
+                <SettingsTabButton
+                  active={settingsTab === "providers"}
+                  onClick={() => setSettingsTab("providers")}
+                >
+                  Providers
+                </SettingsTabButton>
+                <SettingsTabButton
+                  active={settingsTab === "voice"}
+                  onClick={() => setSettingsTab("voice")}
+                >
+                  Voice & Speech
+                </SettingsTabButton>
+                <SettingsTabButton
+                  active={settingsTab === "devices"}
+                  onClick={() => setSettingsTab("devices")}
+                >
+                  Devices
+                </SettingsTabButton>
               </div>
-            ) : null}
-          </div>
+              {settingsTab === "providers" ? (
+                <div className="mt-2 grid grid-cols-3 gap-1.5">
+                  <SettingsMetric
+                    label="Authenticated"
+                    value={settingsError ? "—" : connectedProviderCount}
+                  />
+                  <SettingsMetric
+                    label="Providers"
+                    value={settingsError ? "—" : providerStatus.length}
+                  />
+                  <SettingsMetric
+                    label="Stored"
+                    value={settingsError ? "—" : storedCredentials.length}
+                  />
+                </div>
+              ) : null}
+            </div>
 
-          {settingsContent}
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+            {settingsContent}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }

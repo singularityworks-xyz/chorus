@@ -1,3 +1,8 @@
+import {
+  isLocalHttpOrigin,
+  LOCAL_PROVIDER_ORIGIN_HEADER,
+  type opencodeProviderApiKeyRequestSchema,
+} from "@chorus/contracts";
 import { cookies, headers as requestHeaders } from "next/headers";
 import { mutationOriginMatches } from "./request-origin";
 
@@ -46,6 +51,58 @@ export async function proxyChorusJson(
   if (!(await permittedMutationOrigin(init.method ?? "GET"))) {
     return Response.json({ code: "origin_rejected" }, { status: 403 });
   }
+  return proxyToServe(pathname, init);
+}
+
+export async function proxyLocalProviderJson(
+  request: Request,
+  pathname: string,
+  schema: Pick<typeof opencodeProviderApiKeyRequestSchema, "safeParse">
+): Promise<Response> {
+  const responseHeaders = { "cache-control": "no-store" };
+  const origin = request.headers.get("origin");
+  const url = new URL(request.url);
+  if (
+    !(
+      isLocalHttpOrigin(origin) &&
+      mutationOriginMatches(
+        origin,
+        request.headers.get("host") ?? url.host,
+        request.headers.get("x-forwarded-proto") ?? url.protocol.slice(0, -1)
+      )
+    )
+  ) {
+    return Response.json(
+      { code: "local_provider_request_required" },
+      { headers: responseHeaders, status: 403 }
+    );
+  }
+
+  const body = schema.safeParse(await request.json().catch(() => null));
+  if (!body.success) {
+    return Response.json(
+      { code: "invalid_request" },
+      { headers: responseHeaders, status: 400 }
+    );
+  }
+
+  return proxyToServe(
+    pathname,
+    {
+      body: JSON.stringify(body.data),
+      headers: { [LOCAL_PROVIDER_ORIGIN_HEADER]: origin },
+      method: "POST",
+      redirect: "error",
+    },
+    responseHeaders
+  );
+}
+
+async function proxyToServe(
+  pathname: string,
+  init: RequestInit,
+  providerResponseHeaders?: Record<string, string>
+): Promise<Response> {
   const url = createUrl(pathname);
 
   try {
@@ -68,6 +125,7 @@ export async function proxyChorusJson(
     const text = await upstream.text();
 
     const responseHeaders = new Headers({
+      ...providerResponseHeaders,
       "content-type":
         upstream.headers.get("content-type") ?? "application/json",
     });
@@ -80,6 +138,12 @@ export async function proxyChorusJson(
       status: upstream.status,
     });
   } catch (error) {
+    if (providerResponseHeaders) {
+      return Response.json(
+        { code: "serve_connection_error" },
+        { headers: providerResponseHeaders, status: 503 }
+      );
+    }
     console.error("Failed to connect to Chorus serve:", {
       error: error instanceof Error ? error.message : String(error),
       url,

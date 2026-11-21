@@ -1,9 +1,13 @@
 import { expect, mock, test } from "bun:test";
 import { OpenCodeAdapter } from "@chorus/oc-adapter";
 import { ProjectEngineContext } from "../engine-context";
+import type { validateProviderApiKey } from "./api-key-validator";
 import { ProviderService } from "./service";
 
-function createService() {
+function createService(
+  validation: Awaited<ReturnType<typeof validateProviderApiKey>> = "valid"
+) {
+  const writes: string[] = [];
   let globalConfig: { provider?: Record<string, unknown> } = {
     provider: { openrouter: {} },
   };
@@ -29,6 +33,7 @@ function createService() {
           },
         },
       },
+      { id: "anthropic", name: "Anthropic", models: {} },
     ],
     default: { openai: "gpt-5" },
     connected: ["openai"],
@@ -41,11 +46,17 @@ function createService() {
   );
   const getConfig = mock(() => Promise.resolve({ data: globalConfig }));
   const updateConfig = mock(({ config }: { config: typeof globalConfig }) => {
+    writes.push("configure");
     updatedConfig = config;
     globalConfig = config;
     return Promise.resolve({ data: config });
   });
+  const setAuth = mock(() => {
+    writes.push("auth.set");
+    return Promise.resolve({ data: true });
+  });
   const adapter = new OpenCodeAdapter({
+    auth: { set: setAuth },
     global: {
       config: {
         get: getConfig,
@@ -65,9 +76,14 @@ function createService() {
     },
     globalAdapter: adapter,
   });
+  const validateApiKey = mock(() => {
+    writes.push("validate");
+    return Promise.resolve(validation);
+  });
   const service = new ProviderService({
     defaultDirectory: "/host-default",
     engine,
+    validateApiKey,
   });
 
   return {
@@ -75,8 +91,11 @@ function createService() {
     providerAuth,
     providerList,
     service,
+    setAuth,
     updateConfig,
+    validateApiKey,
     values: () => ({ configuredDirectory, globalConfig, updatedConfig }),
+    writes,
   };
 }
 
@@ -100,11 +119,82 @@ test("global provider status is independent of a board engine", async () => {
         modelCount: 1,
         name: "OpenAI",
         supportsApi: true,
+        supportsApiKeySetup: true,
+        supportsOauth: false,
+      },
+      {
+        connected: false,
+        id: "anthropic",
+        modelCount: 0,
+        name: "Anthropic",
+        supportsApi: false,
+        supportsApiKeySetup: true,
         supportsOauth: false,
       },
     ],
   });
   expect(fixture.values().configuredDirectory).toBeUndefined();
+});
+
+test("validates an API key before saving it and enabling its provider", async () => {
+  const fixture = createService();
+  await expect(
+    fixture.service.configureProviderApiKey({
+      providerID: "anthropic",
+      key: "sample",
+    })
+  ).resolves.toEqual({
+    kind: "configured",
+    payload: { configured: true, providerIDs: ["anthropic", "openrouter"] },
+  });
+  expect(fixture.writes).toEqual(["validate", "auth.set", "configure"]);
+  expect(fixture.setAuth).toHaveBeenCalledWith({
+    auth: { type: "api", key: "sample" },
+    providerID: "anthropic",
+  });
+});
+
+test.each([
+  "invalid",
+  "unavailable",
+] as const)("%s API keys cannot change global settings", async (kind) => {
+  const fixture = createService(kind);
+  await expect(
+    fixture.service.configureProviderApiKey({
+      providerID: "openai",
+      key: "sample",
+    })
+  ).resolves.toEqual({ kind });
+  expect(fixture.writes).toEqual(["validate"]);
+});
+
+test("rejects unsupported and absent providers before verification", async () => {
+  const fixture = createService();
+  for (const providerID of ["custom", "openrouter"]) {
+    await expect(
+      fixture.service.configureProviderApiKey({ providerID, key: "sample" })
+    ).resolves.toEqual({ kind: "unsupported" });
+  }
+  expect(fixture.writes).toEqual([]);
+});
+
+test("concurrent API key setup preserves both global providers", async () => {
+  const fixture = createService();
+  const results = await Promise.all([
+    fixture.service.configureProviderApiKey({
+      providerID: "openai",
+      key: "sample-one",
+    }),
+    fixture.service.configureProviderApiKey({
+      providerID: "anthropic",
+      key: "sample-two",
+    }),
+  ]);
+  expect(results.map(({ kind }) => kind)).toEqual(["configured", "configured"]);
+  expect(fixture.setAuth).toHaveBeenCalledTimes(2);
+  await expect(fixture.service.listConfiguredProviders()).resolves.toEqual({
+    providerIDs: ["anthropic", "openai", "openrouter"],
+  });
 });
 
 test("global model catalog is independent of a board engine", async () => {

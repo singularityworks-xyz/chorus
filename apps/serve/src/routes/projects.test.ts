@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { LOCAL_PROVIDER_ORIGIN_HEADER } from "@chorus/contracts";
 import { Elysia } from "elysia";
 import type { ProviderService } from "../projects/providers/service";
 import type { ProjectService } from "../projects/service";
@@ -8,6 +9,14 @@ import { createProviderRoutes } from "./providers";
 function makeProjectService() {
   return {
     configureProvider: mock(async () => true),
+    configureProviderApiKey: mock(async () => ({
+      kind: "configured" as const,
+      payload: { configured: true, providerIDs: ["anthropic"] },
+    })),
+    readProviderApiKey: mock(async (providerID: string) => ({
+      providerID,
+      key: "saved-key",
+    })),
     listConfiguredProviders: mock(async () => ({
       providerIDs: ["openrouter"],
     })),
@@ -27,6 +36,7 @@ function makeProjectService() {
           modelCount: 1,
           name: "Anthropic",
           supportsApi: true,
+          supportsApiKeySetup: true,
           supportsOauth: false,
         },
       ],
@@ -39,6 +49,7 @@ function makeProjectService() {
           modelCount: 1,
           name: "Anthropic",
           supportsApi: true,
+          supportsApiKeySetup: true,
           supportsOauth: false,
         },
       ],
@@ -112,6 +123,7 @@ function makeProjectService() {
     Pick<
       ProviderService,
       | "configureProvider"
+      | "configureProviderApiKey"
       | "launchAuthLogin"
       | "listConfiguredProviders"
       | "listCredentials"
@@ -120,6 +132,7 @@ function makeProjectService() {
       | "listProviders"
       | "listProvidersForDirectory"
       | "openModels"
+      | "readProviderApiKey"
       | "runConnect"
     >;
 }
@@ -150,10 +163,85 @@ describe("project and provider routes", () => {
           modelCount: 1,
           name: "Anthropic",
           supportsApi: true,
+          supportsApiKeySetup: true,
           supportsOauth: false,
         },
       ],
     });
+  });
+
+  test("secret routes require a verified local proxy request and disable caching", async () => {
+    const service = makeProjectService();
+    const app = makeApp(service).listen({ hostname: "127.0.0.1", port: 0 });
+    try {
+      const target = app.server?.url;
+      if (!target) {
+        throw new Error("Missing test server URL");
+      }
+      const localHeaders = {
+        "content-type": "application/json",
+        [LOCAL_PROVIDER_ORIGIN_HEADER]: "http://127.0.0.1:3000",
+      };
+      const request = (
+        path: string,
+        headers: Record<string, string>,
+        body: string
+      ) => fetch(new URL(path, target), { body, headers, method: "POST" });
+      const revealPath = "/opencode/provider-api-key";
+      const configurePath = "/opencode/configure-provider-api-key";
+      const providerBody = JSON.stringify({ providerID: "anthropic" });
+
+      for (const headers of [
+        { "content-type": "application/json" },
+        {
+          ...localHeaders,
+          [LOCAL_PROVIDER_ORIGIN_HEADER]: "https://remote.example",
+        },
+        { ...localHeaders, origin: "http://127.0.0.1:3000" },
+      ]) {
+        const denied = await request(revealPath, headers, providerBody);
+        expect(denied.status).toBe(403);
+        expect(denied.headers.get("cache-control")).toBe("no-store");
+      }
+      expect(service.readProviderApiKey).not.toHaveBeenCalled();
+
+      const revealed = await request(revealPath, localHeaders, providerBody);
+      expect(revealed.status).toBe(200);
+      expect(revealed.headers.get("cache-control")).toBe("no-store");
+      await expect(revealed.json()).resolves.toEqual({
+        providerID: "anthropic",
+        key: "saved-key",
+      });
+
+      const invalid = await request(
+        configurePath,
+        localHeaders,
+        '{"key":"secret-sample"}'
+      );
+      expect(invalid.status).toBe(400);
+      await expect(invalid.json()).resolves.toEqual({
+        code: "invalid_request",
+      });
+      expect(service.configureProviderApiKey).not.toHaveBeenCalled();
+
+      const configured = await request(
+        configurePath,
+        localHeaders,
+        JSON.stringify({ providerID: "anthropic", key: " sample " })
+      );
+      expect(configured.status).toBe(200);
+      expect(configured.headers.get("cache-control")).toBe("no-store");
+      await expect(configured.json()).resolves.toEqual({
+        configured: true,
+        providerIDs: ["anthropic"],
+      });
+      expect(service.configureProviderApiKey).toHaveBeenCalledWith({
+        providerID: "anthropic",
+        key: "sample",
+      });
+    } finally {
+      await app.stop();
+    }
   });
 
   test("configures the global provider without a board directory", async () => {

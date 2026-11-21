@@ -1,4 +1,5 @@
 import {
+  type OpencodeConfigureProviderApiKeyInput,
   type OpencodeCredentialSummary,
   type OpencodeProviderStatus,
   opencodeAuthLoginResponseSchema,
@@ -8,6 +9,7 @@ import { useEffect, useState } from "react";
 import { providerCatalogInvalidator } from "../provider-catalog-invalidator";
 import {
   configureOpenCodeProvider,
+  configureOpenCodeProviderApiKey,
   fetchConfiguredProviders,
   fetchProviderStatus,
   fetchStoredCredentials,
@@ -87,6 +89,18 @@ export function useProviderSettings(isSessionLive: boolean) {
     };
   }, [isSessionLive, providerStatusRefreshTick]);
 
+  function refreshProviderStatus() {
+    providerCatalogInvalidator.invalidate();
+    setProviderStatusRefreshTick((tick) => tick + 1);
+  }
+
+  function onProviderConfigured(providerID: string, providerIDs: string[]) {
+    setConfiguredProviderIDs(providerIDs);
+    setAuthLoginNotice(`Enabled ${providerID} in global OpenCode settings.`);
+    setSettingsError(null);
+    refreshProviderStatus();
+  }
+
   return {
     authLoginNotice,
     configuredProviderIDs,
@@ -97,20 +111,19 @@ export function useProviderSettings(isSessionLive: boolean) {
       (provider) => provider.connected
     ).length,
     providerStatus,
-    refreshProviderStatus: () => {
-      providerCatalogInvalidator.invalidate();
-      setProviderStatusRefreshTick((tick) => tick + 1);
+    refreshProviderStatus,
+    async configureProviderApiKey(input: OpencodeConfigureProviderApiKeyInput) {
+      const result = await configureOpenCodeProviderApiKey(input);
+      if (result.kind === "error") {
+        return result.message;
+      }
+      onProviderConfigured(input.providerID, result.providerIDs);
+      return null;
     },
     async configureCredentialProvider(providerID: string) {
       try {
         const payload = await configureOpenCodeProvider(providerID);
-        setConfiguredProviderIDs(payload.providerIDs);
-        setAuthLoginNotice(
-          `Enabled ${providerID} in global OpenCode settings.`
-        );
-        setSettingsError(null);
-        providerCatalogInvalidator.invalidate();
-        setProviderStatusRefreshTick((tick) => tick + 1);
+        onProviderConfigured(providerID, payload.providerIDs);
       } catch (error) {
         setSettingsError(
           "Could not enable this provider. Check its credentials and retry."
@@ -140,8 +153,7 @@ export function useProviderSettings(isSessionLive: boolean) {
       setAuthLoginNotice(
         "Auth login completed. If no provider appears yet, enable one of the stored global credentials below for Chorus."
       );
-      providerCatalogInvalidator.invalidate();
-      setProviderStatusRefreshTick((tick) => tick + 1);
+      refreshProviderStatus();
     },
     async openOpencodeModels() {
       let response: ReturnType<typeof opencodeModelsDialogResponseSchema.parse>;

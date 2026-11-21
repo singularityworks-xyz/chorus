@@ -1,8 +1,10 @@
 import {
+  type OpencodeConfigureProviderApiKeyInput,
   opencodeConfiguredProviderCatalogSchema,
   opencodeConfigureProviderResponseSchema,
   opencodeCredentialCatalogSchema,
   opencodeModelCatalogSchema,
+  opencodeProviderApiKeyResponseSchema,
   opencodeProviderCatalogSchema,
 } from "@chorus/contracts";
 
@@ -83,6 +85,85 @@ export async function configureOpenCodeProvider(providerID: string) {
   }
 
   return opencodeConfigureProviderResponseSchema.parse(await response.json());
+}
+
+export async function configureOpenCodeProviderApiKey(
+  input: OpencodeConfigureProviderApiKeyInput
+) {
+  try {
+    const response = await postProviderApiKeyAction(
+      "/api/opencode/configure-provider-api-key",
+      input
+    );
+    const payload: unknown = await response.json();
+    if (!response.ok) {
+      const code =
+        payload && typeof payload === "object" && "code" in payload
+          ? payload.code
+          : undefined;
+      return { kind: "error", message: apiKeySetupErrorMessage(code) } as const;
+    }
+    const parsed = opencodeConfigureProviderResponseSchema.safeParse(payload);
+    if (parsed.success && parsed.data.configured) {
+      return {
+        kind: "configured",
+        providerIDs: parsed.data.providerIDs,
+      } as const;
+    }
+  } catch {
+    return { kind: "error", message: apiKeySetupErrorMessage() } as const;
+  }
+  return { kind: "error", message: apiKeySetupErrorMessage() } as const;
+}
+
+function apiKeySetupErrorMessage(code?: unknown): string {
+  switch (code) {
+    case "provider_api_key_invalid":
+      return "The provider rejected this API key. Check it and try again.";
+    case "provider_api_key_validation_unavailable":
+      return "Could not verify the API key with the provider. Try again.";
+    case "provider_api_key_setup_unsupported":
+      return "Authenticate this provider through OpenCode.";
+    case "local_provider_request_required":
+      return "Open Chorus on the host to configure API keys.";
+    default:
+      return "Could not save and enable this provider. Try again.";
+  }
+}
+
+export async function fetchOpenCodeProviderApiKey(
+  providerID: string,
+  signal: AbortSignal
+) {
+  const response = await postProviderApiKeyAction(
+    "/api/opencode/provider-api-key",
+    { providerID },
+    signal
+  );
+  if (!response.ok) {
+    throw new Error("Could not read the saved API key. Try again.");
+  }
+  const result = opencodeProviderApiKeyResponseSchema.parse(
+    await response.json()
+  );
+  if (result.providerID !== providerID) {
+    throw new Error("Could not read the saved API key. Try again.");
+  }
+  return result.key;
+}
+
+function postProviderApiKeyAction(
+  path: string,
+  input: { providerID: string },
+  signal?: AbortSignal
+) {
+  return fetch(path, {
+    body: JSON.stringify(input),
+    cache: "no-store",
+    headers: { "content-type": "application/json" },
+    method: "POST",
+    signal: settingsRequestSignal(signal),
+  });
 }
 
 export async function postOpenCodeAction(path: string): Promise<unknown> {

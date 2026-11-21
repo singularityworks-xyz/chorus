@@ -1,14 +1,17 @@
 import type {
   OpencodeConfiguredProviderCatalog,
+  OpencodeConfigureProviderApiKeyInput,
   OpencodeConfigureProviderInput,
   OpencodeCredentialCatalog,
   OpencodeModelCatalog,
   OpencodeProviderCatalog,
 } from "@chorus/contracts";
 import { createLogger } from "@chorus/logger";
+import type { OpencodeProviderCatalog as EngineProviderCatalog } from "@chorus/oc-adapter";
 import { AuthLoginLauncher } from "../auth-login";
 import { OpenCodeCredentialStore } from "../credential-store";
 import type { ProjectEngineContext } from "../engine-context";
+import { hasApiKeyVerifier, validateProviderApiKey } from "./api-key-validator";
 
 const logger = createLogger(
   {
@@ -19,9 +22,13 @@ const logger = createLogger(
 
 export interface ProviderServiceOptions {
   authLoginLauncher?: AuthLoginLauncher;
-  credentialStore?: Pick<OpenCodeCredentialStore, "listCredentials">;
+  credentialStore?: Pick<
+    OpenCodeCredentialStore,
+    "listCredentials" | "readApiKey"
+  >;
   defaultDirectory: string;
   engine: ProjectEngineContext;
+  validateApiKey?: typeof validateProviderApiKey;
 }
 
 export class ProviderService {
@@ -29,7 +36,11 @@ export class ProviderService {
   readonly #engine: ProjectEngineContext;
   readonly #globalAdapter: ProjectEngineContext["globalAdapter"];
   readonly #authLoginLauncher: AuthLoginLauncher;
-  readonly #credentialStore: Pick<OpenCodeCredentialStore, "listCredentials">;
+  readonly #credentialStore: NonNullable<
+    ProviderServiceOptions["credentialStore"]
+  >;
+  readonly #validateApiKey: typeof validateProviderApiKey;
+  #providerWrites: Promise<unknown> = Promise.resolve();
 
   constructor(options: ProviderServiceOptions) {
     this.#defaultDirectory = options.defaultDirectory;
@@ -39,6 +50,7 @@ export class ProviderService {
       options.authLoginLauncher ?? new AuthLoginLauncher();
     this.#credentialStore =
       options.credentialStore ?? new OpenCodeCredentialStore();
+    this.#validateApiKey = options.validateApiKey ?? validateProviderApiKey;
   }
 
   listModels(): Promise<OpencodeModelCatalog> {
@@ -78,6 +90,44 @@ export class ProviderService {
       });
   }
 
+  async readProviderApiKey(providerID: string) {
+    return {
+      providerID,
+      key: await this.#credentialStore.readApiKey(providerID),
+    };
+  }
+
+  async configureProviderApiKey(input: OpencodeConfigureProviderApiKeyInput) {
+    if (!hasApiKeyVerifier(input.providerID)) {
+      return { kind: "unsupported" } as const;
+    }
+    const catalog = await this.listProviders();
+    const provider = catalog.providers.find(
+      ({ id }) => id === input.providerID
+    );
+    if (!provider?.supportsApiKeySetup) {
+      return { kind: "unsupported" } as const;
+    }
+
+    const validation = await this.#validateApiKey(input);
+    if (validation !== "valid") {
+      return { kind: validation };
+    }
+    return this.#queueProviderWrite(async () => {
+      if (!(await this.#globalAdapter.providers.setApiAuth(input))) {
+        return { kind: "save_failed" } as const;
+      }
+      const configured = await this.#configureProvider({
+        providerID: input.providerID,
+      });
+      const { providerIDs } = await this.listConfiguredProviders();
+      return {
+        kind: "configured",
+        payload: { configured, providerIDs },
+      } as const;
+    });
+  }
+
   async reloadInstance(directory: string): Promise<boolean> {
     await this.#validateDirectory(directory);
     logger.info("instance-reload:start", { directory });
@@ -93,7 +143,18 @@ export class ProviderService {
     return disposed;
   }
 
-  async configureProvider(
+  configureProvider(input: OpencodeConfigureProviderInput): Promise<boolean> {
+    return this.#queueProviderWrite(() => this.#configureProvider(input));
+  }
+
+  #queueProviderWrite<T>(write: () => Promise<T>): Promise<T> {
+    // OpenCode reads and rewrites its shared auth and config files on each update.
+    const result = this.#providerWrites.then(write);
+    this.#providerWrites = result.catch(() => undefined);
+    return result;
+  }
+
+  async #configureProvider(
     input: OpencodeConfigureProviderInput
   ): Promise<boolean> {
     if (input.directory) {
@@ -154,7 +215,7 @@ export class ProviderService {
         providerCount: catalog.providers.length,
       });
 
-      return catalog;
+      return withApiKeySetup(catalog);
     });
   }
 
@@ -178,7 +239,7 @@ export class ProviderService {
           providerCount: catalog.providers.length,
         });
 
-        return catalog;
+        return withApiKeySetup(catalog);
       });
   }
 
@@ -254,4 +315,16 @@ export class ProviderService {
   #adapterForDirectory(directory: string) {
     return this.#engine.adapterForDirectory(directory);
   }
+}
+
+function withApiKeySetup(
+  catalog: EngineProviderCatalog
+): OpencodeProviderCatalog {
+  // OpenCode's auth catalog lists plugin methods. Its generic API key flow works without a plugin.
+  return {
+    providers: catalog.providers.map((provider) => ({
+      ...provider,
+      supportsApiKeySetup: hasApiKeyVerifier(provider.id),
+    })),
+  };
 }

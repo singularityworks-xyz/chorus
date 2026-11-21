@@ -636,7 +636,10 @@ export async function startPhase6Harness({
     const providerService = new ProviderService({
       defaultDirectory: repositories[0] ?? root,
       engine: projectEngine,
-      credentialStore: { listCredentials: async () => ({ credentials: [] }) },
+      credentialStore: {
+        listCredentials: async () => ({ credentials: [] }),
+        readApiKey: async () => null,
+      },
     });
     const token = crypto.randomUUID();
     const ticketOptions = { store: workspace.meta, now: Date.now };

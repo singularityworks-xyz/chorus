@@ -1,9 +1,21 @@
-import type {
-  OpencodeCredentialSummary,
-  OpencodeProviderStatus,
+import {
+  isLocalHttpOrigin,
+  type OpencodeConfigureProviderApiKeyInput,
+  type OpencodeCredentialSummary,
+  type OpencodeProviderStatus,
 } from "@chorus/contracts";
-import { CheckCircle2Icon, CpuIcon, PlugZapIcon } from "lucide-react";
+import {
+  CheckCircle2Icon,
+  CpuIcon,
+  PlugZapIcon,
+  SearchIcon,
+} from "lucide-react";
+import { useState } from "react";
 import { GlobalModelSettings } from "@/features/settings/global-model-settings";
+import {
+  ConfigureProviderApiKey,
+  SavedProviderApiKey,
+} from "./provider-api-key-controls";
 import {
   ProviderStatusRow,
   SettingsActionItem,
@@ -19,6 +31,7 @@ export function ProviderSettingsPanel({
   providerStatus,
   settingsError,
   storedCredentials,
+  onConfigureApiKey,
   onConfigureCredentialProvider,
   onOpenOpencodeAuthLogin,
   onOpenOpencodeModels,
@@ -29,6 +42,9 @@ export function ProviderSettingsPanel({
   connectedProviderCount: number;
   isLoading: boolean;
   catalogRefreshToken: number;
+  onConfigureApiKey: (
+    input: OpencodeConfigureProviderApiKeyInput
+  ) => Promise<string | null>;
   onConfigureCredentialProvider: (providerID: string) => Promise<void>;
   onOpenOpencodeAuthLogin: () => Promise<void>;
   onOpenOpencodeModels: () => Promise<void>;
@@ -37,6 +53,21 @@ export function ProviderSettingsPanel({
   settingsError: string | null;
   storedCredentials: OpencodeCredentialSummary[];
 }) {
+  const [search, setSearch] = useState("");
+  const [expandedProviderID, setExpandedProviderID] = useState<string | null>(
+    null
+  );
+  const query = search.trim().toLowerCase();
+  const matchingProviders = providerStatus.filter(
+    ({ id, name }) =>
+      id.toLowerCase().includes(query) || name.toLowerCase().includes(query)
+  );
+  const storedApiProviderIDs = new Set(
+    storedCredentials.filter(({ type }) => type === "api").map(({ id }) => id)
+  );
+  const canManageApiKeys =
+    typeof window !== "undefined" && isLocalHttpOrigin(window.location.origin);
+
   return (
     <>
       {!(isLoading || settingsError) && connectedProviderCount === 0 ? (
@@ -71,6 +102,20 @@ export function ProviderSettingsPanel({
         <div className="px-1 text-[10px] text-white/32 uppercase tracking-[0.2em]">
           Providers
         </div>
+        <div className="mt-1 flex h-8 items-center gap-2 border border-white/8 bg-white/[0.025] px-2.5 text-white/48 focus-within:border-cyan-300/60">
+          <SearchIcon aria-hidden className="size-3.5 shrink-0" />
+          <input
+            aria-label="Search providers"
+            className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-white/42"
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setExpandedProviderID(null);
+            }}
+            placeholder="Search providers"
+            type="search"
+            value={search}
+          />
+        </div>
         <div className="mt-1 flex max-h-52 flex-col gap-1 overflow-y-auto pr-0.5">
           {isLoading ? (
             <div
@@ -80,16 +125,37 @@ export function ProviderSettingsPanel({
               Loading provider status…
             </div>
           ) : null}
-          {!(isLoading || settingsError) && providerStatus.length === 0 ? (
-            <div className="border border-white/8 bg-white/[0.025] px-2.5 py-2 text-[10px] text-white/42">
-              No providers are currently loaded.
+          {!(isLoading || settingsError) && matchingProviders.length === 0 ? (
+            <div
+              className="border border-white/8 bg-white/[0.025] px-2.5 py-2 text-[10px] text-white/42"
+              role="status"
+            >
+              {providerStatus.length === 0
+                ? "No providers are currently loaded."
+                : "No matching providers."}
             </div>
           ) : null}
-          {!isLoading && providerStatus.length > 0
-            ? providerStatus.map((provider) => (
-                <ProviderStatusRow key={provider.id} provider={provider} />
-              ))
-            : null}
+          {isLoading
+            ? null
+            : matchingProviders.map((provider) => (
+                <ProviderStatusRow
+                  expanded={provider.id === expandedProviderID}
+                  key={provider.id}
+                  onToggle={() =>
+                    setExpandedProviderID((current) =>
+                      current === provider.id ? null : provider.id
+                    )
+                  }
+                  provider={provider}
+                >
+                  <ProviderDetails
+                    canManageApiKeys={canManageApiKeys}
+                    hasStoredApiKey={storedApiProviderIDs.has(provider.id)}
+                    onConfigureApiKey={onConfigureApiKey}
+                    provider={provider}
+                  />
+                </ProviderStatusRow>
+              ))}
         </div>
       </div>
       <GlobalModelSettings key={catalogRefreshToken} />
@@ -179,4 +245,40 @@ export function ProviderSettingsPanel({
       </div>
     </>
   );
+}
+
+function ProviderDetails({
+  canManageApiKeys,
+  hasStoredApiKey,
+  onConfigureApiKey,
+  provider,
+}: {
+  canManageApiKeys: boolean;
+  hasStoredApiKey: boolean;
+  onConfigureApiKey: (
+    input: OpencodeConfigureProviderApiKeyInput
+  ) => Promise<string | null>;
+  provider: OpencodeProviderStatus;
+}) {
+  const canConfigure = !provider.connected && provider.supportsApiKeySetup;
+  const canReveal = provider.connected && hasStoredApiKey;
+  if (canManageApiKeys && canReveal) {
+    return <SavedProviderApiKey providerID={provider.id} />;
+  }
+  if (canManageApiKeys && canConfigure) {
+    return (
+      <ConfigureProviderApiKey
+        onConfigure={onConfigureApiKey}
+        providerID={provider.id}
+      />
+    );
+  }
+
+  let message = "Use OpenCode auth login to authenticate this provider.";
+  if (canConfigure || canReveal) {
+    message = "Open Chorus on the host to manage API keys.";
+  } else if (provider.connected) {
+    message = "No API key is saved for this provider.";
+  }
+  return <p className="text-[11px] text-white/60">{message}</p>;
 }

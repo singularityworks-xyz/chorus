@@ -15,6 +15,11 @@ const credentialFileSchema = z.record(
     .passthrough()
 );
 
+const apiCredentialSchema = z.object({
+  type: z.literal("api"),
+  key: z.string().min(1),
+});
+
 export class OpenCodeCredentialStoreError extends Error {
   readonly code: "credentials_invalid" | "credentials_read_failed";
 
@@ -41,12 +46,27 @@ export class OpenCodeCredentialStore {
   }
 
   async listCredentials(): Promise<OpencodeCredentialCatalog> {
+    const contents = await this.#readCredentials();
+    const credentials: OpencodeCredentialSummary[] = Object.entries(contents)
+      .flatMap(([id, value]) => (value.type ? [{ id, type: value.type }] : []))
+      .sort((left, right) => left.id.localeCompare(right.id));
+
+    return { credentials };
+  }
+
+  async readApiKey(providerID: string): Promise<string | null> {
+    const contents = await this.#readCredentials();
+    const credential = apiCredentialSchema.safeParse(contents[providerID]);
+    return credential.success ? credential.data.key : null;
+  }
+
+  async #readCredentials() {
     let raw: string;
     try {
       raw = await readFile(this.#authPath, "utf8");
     } catch (error) {
       if (isNodeError(error) && error.code === "ENOENT") {
-        return { credentials: [] };
+        return {};
       }
       throw new OpenCodeCredentialStoreError("credentials_read_failed", error);
     }
@@ -54,31 +74,15 @@ export class OpenCodeCredentialStore {
     let contents: unknown;
     try {
       contents = JSON.parse(raw);
-    } catch (error) {
-      throw new OpenCodeCredentialStoreError("credentials_invalid", error);
+    } catch {
+      throw new OpenCodeCredentialStoreError("credentials_invalid");
     }
     const parsed = credentialFileSchema.safeParse(contents);
     if (!parsed.success) {
-      throw new OpenCodeCredentialStoreError(
-        "credentials_invalid",
-        parsed.error
-      );
+      throw new OpenCodeCredentialStoreError("credentials_invalid");
     }
 
-    const credentials: OpencodeCredentialSummary[] = Object.entries(parsed.data)
-      .flatMap(([id, value]) =>
-        value.type
-          ? [
-              {
-                id,
-                type: value.type,
-              },
-            ]
-          : []
-      )
-      .sort((left, right) => left.id.localeCompare(right.id));
-
-    return { credentials };
+    return parsed.data;
   }
 }
 

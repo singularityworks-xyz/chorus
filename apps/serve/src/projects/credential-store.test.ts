@@ -20,6 +20,43 @@ test("missing OpenCode auth data is an empty credential list", async () => {
   try {
     const store = new OpenCodeCredentialStore(join(root, "auth.json"));
     await expect(store.listCredentials()).resolves.toEqual({ credentials: [] });
+    await expect(store.readApiKey("openai")).resolves.toBeNull();
+  } finally {
+    await clean(root);
+  }
+});
+
+test("reveals only a saved API credential and keeps summaries key-free", async () => {
+  const root = await mkdtemp(join(tmpdir(), "chorus-credential-store-"));
+  const path = join(root, "auth.json");
+  try {
+    await writeFile(
+      path,
+      JSON.stringify({
+        openai: { type: "api", key: "saved-api-key" },
+        anthropic: {
+          type: "oauth",
+          key: "oauth-key",
+          refresh: "refresh-token",
+        },
+        custom: { type: "wellknown", key: "wellknown-key" },
+        "missing-key": { type: "api" },
+      })
+    );
+    const store = new OpenCodeCredentialStore(path);
+
+    await expect(store.readApiKey("openai")).resolves.toBe("saved-api-key");
+    for (const providerID of ["anthropic", "custom", "missing-key", "other"]) {
+      await expect(store.readApiKey(providerID)).resolves.toBeNull();
+    }
+    await expect(store.listCredentials()).resolves.toEqual({
+      credentials: [
+        { id: "anthropic", type: "oauth" },
+        { id: "custom", type: "wellknown" },
+        { id: "missing-key", type: "api" },
+        { id: "openai", type: "api" },
+      ],
+    });
   } finally {
     await clean(root);
   }

@@ -33,6 +33,7 @@ export const opencodeProviderStatusSchema = z.object({
   modelCount: z.number().int().nonnegative(),
   name: z.string().min(1),
   supportsApi: z.boolean(),
+  supportsApiKeySetup: z.boolean(),
   supportsOauth: z.boolean(),
 });
 
@@ -134,6 +135,19 @@ export const opencodeConfigureProviderInputSchema = z.object({
   providerID: z.string().min(1),
 });
 
+export const opencodeProviderApiKeyRequestSchema =
+  opencodeConfigureProviderInputSchema.pick({ providerID: true });
+
+export const opencodeConfigureProviderApiKeyInputSchema =
+  opencodeProviderApiKeyRequestSchema.extend({
+    key: z.string().trim().min(1).max(4096),
+  });
+
+export const opencodeProviderApiKeyResponseSchema =
+  opencodeProviderApiKeyRequestSchema.extend({
+    key: z.string().min(1).nullable(),
+  });
+
 export const opencodeProviderOauthAuthorizeInputSchema = z.object({
   directory: z.string().min(1),
   inputs: z.record(z.string(), z.string()).optional(),
@@ -190,6 +204,10 @@ export type OpencodeProviderApiAuthInput = z.infer<
 
 export type OpencodeConfigureProviderInput = z.infer<
   typeof opencodeConfigureProviderInputSchema
+>;
+
+export type OpencodeConfigureProviderApiKeyInput = z.infer<
+  typeof opencodeConfigureProviderApiKeyInputSchema
 >;
 
 export type OpencodeProviderOauthAuthorizeInput = z.infer<

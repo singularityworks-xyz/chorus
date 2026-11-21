@@ -2,8 +2,9 @@ import type {
   OpencodeCredentialSummary,
   OpencodeProviderStatus,
 } from "@chorus/contracts";
+import { ChevronDownIcon } from "lucide-react";
+import { type ReactNode, useId } from "react";
 import { getProviderIconData } from "@/components/icons";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
 function ProviderMark({
@@ -62,43 +63,66 @@ function parseSvgPathAttributes(
 }
 
 export function ProviderStatusRow({
+  children,
+  expanded,
+  onToggle,
   provider,
 }: {
+  children: ReactNode;
+  expanded: boolean;
+  onToggle: () => void;
   provider: OpencodeProviderStatus;
 }) {
+  const detailsID = useId();
   return (
-    <div className="flex items-center gap-2.5 border border-white/8 bg-white/[0.025] px-2.5 py-2">
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center border border-white/8 bg-white/[0.03] text-white/70">
-        <ProviderMark providerID={provider.id} providerName={provider.name} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate font-medium text-[11px] text-white/88 uppercase tracking-[0.08em]">
-            {provider.name}
-          </span>
-          <span
-            className={cn(
-              "shrink-0 border px-1.5 py-0.5 text-[9px] uppercase tracking-[0.18em]",
-              provider.connected
-                ? "border-emerald-400/18 bg-emerald-400/[0.08] text-emerald-200/78"
-                : "border-white/8 bg-white/[0.04] text-white/38"
-            )}
-          >
-            {provider.connected ? "Authenticated" : "Not authenticated"}
-          </span>
+    <div className="border border-white/8 bg-white/[0.025]">
+      <button
+        aria-controls={expanded ? detailsID : undefined}
+        aria-expanded={expanded}
+        className="flex w-full items-center gap-2.5 px-2.5 py-2 text-left hover:bg-white/[0.04] focus-visible:outline-cyan-300/60"
+        onClick={onToggle}
+        type="button"
+      >
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center border border-white/8 bg-white/[0.03] text-white/70">
+          <ProviderMark providerID={provider.id} providerName={provider.name} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="truncate font-medium text-[11px] text-white/88 uppercase tracking-[0.08em]">
+              {provider.name}
+            </span>
+            <span
+              className={cn(
+                "shrink-0 border px-1.5 py-0.5 text-[9px] uppercase tracking-[0.18em]",
+                provider.connected
+                  ? "border-emerald-400/18 bg-emerald-400/[0.08] text-emerald-200/78"
+                  : "border-white/8 bg-white/[0.04] text-white/38"
+              )}
+            >
+              {provider.connected ? "Authenticated" : "Not authenticated"}
+            </span>
+          </div>
+          <div className="mt-1 truncate text-[10px] text-white/42">
+            {provider.modelCount} models
+            {provider.supportsOauth ? " · OAuth" : ""}
+            {provider.supportsApi || provider.supportsApiKeySetup
+              ? " · API key"
+              : ""}
+          </div>
         </div>
-        <div className="mt-1 truncate text-[10px] text-white/42">
-          {provider.modelCount} models
-          {provider.supportsOauth ? " · OAuth" : ""}
-          {provider.supportsApi ? " · API key" : ""}
+        <ChevronDownIcon
+          aria-hidden
+          className={cn(
+            "size-3.5 shrink-0 text-white/50",
+            expanded && "rotate-180"
+          )}
+        />
+      </button>
+      {expanded ? (
+        <div className="border-white/8 border-t px-2.5 py-2" id={detailsID}>
+          {children}
         </div>
-      </div>
-      <span
-        className={cn(
-          "size-1.5 shrink-0",
-          provider.connected ? "bg-emerald-400" : "bg-white/18"
-        )}
-      />
+      ) : null}
     </div>
   );
 }
@@ -149,16 +173,17 @@ export function SettingsActionItem({
   children,
   className,
   ...props
-}: React.ComponentProps<typeof DropdownMenuItem>) {
+}: React.ComponentProps<"button">) {
   return (
-    <DropdownMenuItem
+    <button
       className={cn(
-        "cursor-pointer gap-2.5 rounded-xs border border-white/8 bg-white/[0.02] px-2.5 py-2 text-white/82 transition-colors focus:border-white/14 focus:bg-white/[0.06] focus:text-white data-disabled:border-white/5 data-disabled:bg-transparent data-disabled:opacity-35",
+        "flex cursor-pointer items-center gap-2.5 rounded-xs border border-white/8 bg-white/[0.02] px-2.5 py-2 text-left text-white/82 transition-colors hover:bg-white/[0.06] focus-visible:outline-cyan-300/60 disabled:opacity-35",
         className
       )}
+      type="button"
       {...props}
     >
       {children}
-    </DropdownMenuItem>
+    </button>
   );
 }
