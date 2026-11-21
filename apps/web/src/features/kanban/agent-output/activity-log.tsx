@@ -20,11 +20,13 @@ export function isNearLatestScrollPosition({
 export function ActivityLog({
   id,
   isActive,
+  isOpen = true,
   steps,
   storageKey,
 }: {
-  id: string;
+  id?: string;
   isActive: boolean;
+  isOpen?: boolean;
   steps: AgentStep[];
   storageKey?: string;
 }) {
@@ -42,6 +44,7 @@ export function ActivityLog({
   useLayoutEffect(() => {
     const scrollArea = viewport.current;
     if (
+      isOpen &&
       isActive &&
       (session.turns.length || session.children.length) &&
       followsLatest.current &&
@@ -49,12 +52,12 @@ export function ActivityLog({
     ) {
       scrollArea.scrollTop = scrollArea.scrollHeight;
     }
-  }, [isActive, session]);
+  }, [isActive, isOpen, session]);
 
   useLayoutEffect(() => {
     const scrollArea = viewport.current;
     const entries = content.current;
-    if (!(isActive && scrollArea && entries)) {
+    if (!(isOpen && isActive && scrollArea && entries)) {
       return;
     }
     const observer = new ResizeObserver(() => {
@@ -65,10 +68,10 @@ export function ActivityLog({
     observer.observe(entries);
     observer.observe(scrollArea);
     return () => observer.disconnect();
-  }, [isActive]);
+  }, [isActive, isOpen]);
 
   return (
-    <div className="mt-0.5 min-w-0 border-white/10 border-l">
+    <div className="mt-0.5 ml-2 min-w-0 border-white/10 border-l pl-2">
       <section
         aria-label="Run activity log"
         className="nodrag nowheel max-h-[min(20rem,45dvh)] overflow-y-auto overscroll-contain px-1.5 py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-sky-300/70 focus-visible:ring-inset"
