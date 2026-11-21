@@ -81,7 +81,6 @@ export function ToolDetails({ step }: { step: AgentStep }) {
   const { tool } = step;
   const { command, input, output } = toolData(step);
   const details: [label: string, value: string | undefined][] = [
-    ["Command", command],
     ["Input", input],
     ["Output", output],
     ["Error", tool?.error],
@@ -95,7 +94,11 @@ export function ToolDetails({ step }: { step: AgentStep }) {
     ],
   ];
   if (
-    !(details.some(([, value]) => value) || context.some(([, value]) => value))
+    !(
+      command ||
+      details.some(([, value]) => value) ||
+      context.some(([, value]) => value)
+    )
   ) {
     return (
       <p className="text-white/60 text-xs">
@@ -107,6 +110,7 @@ export function ToolDetails({ step }: { step: AgentStep }) {
   }
   return (
     <dl className="min-w-0 space-y-1.5">
+      {command && <ToolText label="Command" text={command} />}
       {context.map(
         ([label, value]) =>
           value && (

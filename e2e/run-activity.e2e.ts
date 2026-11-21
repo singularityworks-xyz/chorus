@@ -136,6 +136,11 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
   await expect(log).toContainText("checking the task scope");
   await read.click();
   await expect(log).toContainText("src/board.ts");
+  const jump = page.getByRole("button", { name: "Jump to latest" });
+  await log.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(jump).toHaveCount(0);
   await advance("delta");
   await expect(log).toContainText("Live reasoning update received.");
   await expect(log).toContainText(finalToolOutput);
@@ -158,7 +163,6 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
   await log.evaluate((element) => {
     element.scrollTop = 0;
   });
-  const jump = page.getByRole("button", { name: "Jump to latest" });
   await expect(jump).toBeVisible();
   await commandRow.click();
   const commandText = log
@@ -175,6 +179,7 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
       command
     );
   }
+  await commandText.scrollIntoViewIfNeeded();
   await capture(page, testInfo.project.name, "exact-command");
   const child = log.getByRole("button", { name: childLabel });
   await expect(child).toHaveAttribute("aria-expanded", "false");
@@ -186,6 +191,9 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
   await expect(childLog).toContainText(
     "The child session found the board fixture."
   );
+  await childLog
+    .getByText("The child session found the board fixture.")
+    .scrollIntoViewIfNeeded();
   await capture(page, testInfo.project.name, "nested-subagent");
   await child.click();
   await log.evaluate((element) => {

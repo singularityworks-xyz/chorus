@@ -19,10 +19,21 @@ export function ActivitySessionRows({
   const linked = new Map<string, ReactNode>();
   const unlinked: ReactNode[] = [];
   for (const child of session.children) {
+    const dispatch = child.toolStepId
+      ? session.turns
+          .flatMap((turn) => turn.groups)
+          .find(
+            (group) => "step" in group && group.step.id === child.toolStepId
+          )
+      : undefined;
     const content = (
       <ActivitySessionRows
         disclosures={disclosures}
-        isActive={isActive}
+        isActive={
+          isActive &&
+          (!dispatch ||
+            ("step" in dispatch && dispatch.step.status === "running"))
+        }
         session={child}
       />
     );
