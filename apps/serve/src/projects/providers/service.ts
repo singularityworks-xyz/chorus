@@ -12,6 +12,7 @@ import { AuthLoginLauncher } from "../auth-login";
 import { OpenCodeCredentialStore } from "../credential-store";
 import type { ProjectEngineContext } from "../engine-context";
 import { hasApiKeyVerifier, validateProviderApiKey } from "./api-key-validator";
+import { ProviderOauthFlow } from "./oauth";
 
 const logger = createLogger(
   {
@@ -32,6 +33,7 @@ export interface ProviderServiceOptions {
 }
 
 export class ProviderService {
+  readonly oauth: ProviderOauthFlow;
   readonly #defaultDirectory: string;
   readonly #engine: ProjectEngineContext;
   readonly #globalAdapter: ProjectEngineContext["globalAdapter"];
@@ -51,6 +53,15 @@ export class ProviderService {
     this.#credentialStore =
       options.credentialStore ?? new OpenCodeCredentialStore();
     this.#validateApiKey = options.validateApiKey ?? validateProviderApiKey;
+    this.oauth = new ProviderOauthFlow({
+      providers: this.#globalAdapter.providers,
+      waitForProviderWrites: () => this.#providerWrites,
+      enableProvider: (providerID) =>
+        this.#queueProviderWrite(async () => {
+          await this.#configureProvider({ providerID });
+          return (await this.listConfiguredProviders()).providerIDs;
+        }),
+    });
   }
 
   listModels(): Promise<OpencodeModelCatalog> {
@@ -101,6 +112,9 @@ export class ProviderService {
     if (!hasApiKeyVerifier(input.providerID)) {
       return { kind: "unsupported" } as const;
     }
+    if (this.oauth.inProgress) {
+      return { kind: "busy" } as const;
+    }
     const catalog = await this.listProviders();
     const provider = catalog.providers.find(
       ({ id }) => id === input.providerID
@@ -108,10 +122,12 @@ export class ProviderService {
     if (!provider?.supportsApiKeySetup) {
       return { kind: "unsupported" } as const;
     }
-
     const validation = await this.#validateApiKey(input);
     if (validation !== "valid") {
       return { kind: validation };
+    }
+    if (this.oauth.inProgress) {
+      return { kind: "busy" } as const;
     }
     return this.#queueProviderWrite(async () => {
       if (!(await this.#globalAdapter.providers.setApiAuth(input))) {
@@ -144,6 +160,9 @@ export class ProviderService {
   }
 
   configureProvider(input: OpencodeConfigureProviderInput): Promise<boolean> {
+    if (this.oauth.inProgress) {
+      return Promise.resolve(false);
+    }
     return this.#queueProviderWrite(() => this.#configureProvider(input));
   }
 
@@ -260,6 +279,9 @@ export class ProviderService {
   }
 
   async runConnect(directory = this.#defaultDirectory): Promise<boolean> {
+    if (this.oauth.inProgress) {
+      return false;
+    }
     await this.#validateDirectory(directory);
     logger.info("run-connect:start", { directory });
     const adapter = await this.#adapterForDirectory(directory);
@@ -276,6 +298,9 @@ export class ProviderService {
   }
 
   async launchAuthLogin(directory = this.#defaultDirectory): Promise<boolean> {
+    if (this.oauth.inProgress) {
+      return false;
+    }
     await this.#validateDirectory(directory);
     logger.info("auth-login:start", { directory });
     const before = await this.#credentialStore.listCredentials();

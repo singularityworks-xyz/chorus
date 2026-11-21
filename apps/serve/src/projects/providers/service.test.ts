@@ -41,7 +41,12 @@ function createService(
   const providerList = mock(() => Promise.resolve({ data: providerCatalog }));
   const providerAuth = mock(() =>
     Promise.resolve({
-      data: { openai: [{ label: "API key", type: "api" as const }] },
+      data: {
+        openai: [
+          { label: "API key", type: "api" as const },
+          { label: "Sign in", type: "oauth" as const },
+        ],
+      },
     })
   );
   const getConfig = mock(() => Promise.resolve({ data: globalConfig }));
@@ -66,6 +71,15 @@ function createService(
     provider: {
       list: providerList,
       auth: providerAuth,
+      oauth: {
+        authorize: async () => ({
+          data: {
+            instructions: "Continue in your browser",
+            method: "auto",
+            url: "https://accounts.example.com/authorize",
+          },
+        }),
+      },
     },
   } as never);
   const engine = new ProjectEngineContext({
@@ -120,7 +134,7 @@ test("global provider status is independent of a board engine", async () => {
         name: "OpenAI",
         supportsApi: true,
         supportsApiKeySetup: true,
-        supportsOauth: false,
+        supportsOauth: true,
       },
       {
         connected: false,
@@ -195,6 +209,32 @@ test("concurrent API key setup preserves both global providers", async () => {
   await expect(fixture.service.listConfiguredProviders()).resolves.toEqual({
     providerIDs: ["anthropic", "openai", "openrouter"],
   });
+});
+
+test("waiting OAuth protects the pending engine state from conflicting provider updates", async () => {
+  const { service, writes } = createService();
+  const started = await service.oauth.start({
+    method: 1,
+    providerID: "openai",
+  });
+  if (started.kind !== "started") {
+    throw new Error("Expected an OAuth attempt");
+  }
+  const input = { providerID: "anthropic", key: "sample" };
+  await expect(service.configureProviderApiKey(input)).resolves.toEqual({
+    kind: "busy",
+  });
+  await expect(service.configureProvider(input)).resolves.toBe(false);
+  expect(writes).toHaveLength(0);
+
+  service.oauth.complete({
+    attemptID: started.payload.attemptID,
+    cancel: true,
+  });
+  expect((await service.configureProviderApiKey(input)).kind).toBe(
+    "configured"
+  );
+  expect(writes).toEqual(["validate", "auth.set", "configure"]);
 });
 
 test("global model catalog is independent of a board engine", async () => {

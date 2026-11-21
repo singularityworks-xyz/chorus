@@ -1,14 +1,12 @@
 import {
-  isLocalHttpOrigin,
-  LOCAL_PROVIDER_ORIGIN_HEADER,
   opencodeConfigureProviderApiKeyInputSchema,
   opencodeProviderApiKeyRequestSchema,
 } from "@chorus/contracts";
 import { createLogger } from "@chorus/logger";
 import { Elysia, status, t } from "elysia";
-import { isLoopbackAddress } from "../auth/local-access";
-import { clientIp } from "../auth/routes";
 import type { ProviderService } from "../projects/providers/service";
+import { parseLocalProviderJson } from "./provider-local-request";
+import { createProviderOauthRoutes } from "./provider-oauth";
 
 const logger = createLogger(
   {
@@ -16,15 +14,6 @@ const logger = createLogger(
   },
   "SERVE:PROVIDER-ROUTES"
 );
-
-function isLocalProviderRequest(request: Request, peerAddress: string) {
-  return (
-    isLoopbackAddress(peerAddress) &&
-    isLocalHttpOrigin(new URL(request.url).origin) &&
-    isLocalHttpOrigin(request.headers.get(LOCAL_PROVIDER_ORIGIN_HEADER)) &&
-    !request.headers.has("origin")
-  );
-}
 
 export function createProviderRoutes(
   providerService: Pick<
@@ -41,9 +30,10 @@ export function createProviderRoutes(
     | "openModels"
     | "readProviderApiKey"
     | "runConnect"
-  >
+  > & { oauth: Parameters<typeof createProviderOauthRoutes>[0] }
 ) {
   return new Elysia()
+    .use(createProviderOauthRoutes(providerService.oauth))
     .get(
       "/providers",
       ({ query }) => {
@@ -72,21 +62,16 @@ export function createProviderRoutes(
       "/opencode/provider-api-key",
       async ({ request, server, set }) => {
         set.headers["cache-control"] = "no-store";
-        if (
-          !isLocalProviderRequest(request, clientIp(server ?? null, request))
-        ) {
-          return status(403, { code: "local_provider_request_required" });
-        }
-        const input = opencodeProviderApiKeyRequestSchema.safeParse(
-          await request.json().catch(() => null)
+        const input = await parseLocalProviderJson(
+          request,
+          server,
+          opencodeProviderApiKeyRequestSchema
         );
-        if (!input.success) {
-          return status(400, { code: "invalid_request" });
+        if (input instanceof Response) {
+          return input;
         }
         try {
-          return await providerService.readProviderApiKey(
-            input.data.providerID
-          );
+          return await providerService.readProviderApiKey(input.providerID);
         } catch {
           return status(502, { code: "provider_api_key_read_failed" });
         }
@@ -97,21 +82,16 @@ export function createProviderRoutes(
       "/opencode/configure-provider-api-key",
       async ({ request, server, set }) => {
         set.headers["cache-control"] = "no-store";
-        if (
-          !isLocalProviderRequest(request, clientIp(server ?? null, request))
-        ) {
-          return status(403, { code: "local_provider_request_required" });
-        }
-        const input = opencodeConfigureProviderApiKeyInputSchema.safeParse(
-          await request.json().catch(() => null)
+        const input = await parseLocalProviderJson(
+          request,
+          server,
+          opencodeConfigureProviderApiKeyInputSchema
         );
-        if (!input.success) {
-          return status(400, { code: "invalid_request" });
+        if (input instanceof Response) {
+          return input;
         }
         try {
-          const result = await providerService.configureProviderApiKey(
-            input.data
-          );
+          const result = await providerService.configureProviderApiKey(input);
           switch (result.kind) {
             case "configured":
               return result.payload;
@@ -127,6 +107,8 @@ export function createProviderRoutes(
               });
             case "save_failed":
               return status(502, { code: "provider_api_key_save_failed" });
+            case "busy":
+              return status(409, { code: "provider_auth_in_progress" });
             default:
               return result satisfies never;
           }
@@ -163,6 +145,9 @@ export function createProviderRoutes(
           directory: body.directory,
           providerID: body.providerID,
         });
+        if (!configured) {
+          return status(409, { code: "provider_auth_in_progress" });
+        }
         const catalog = await providerService.listConfiguredProviders();
         return {
           configured,

@@ -1,5 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
-import { LOCAL_PROVIDER_ORIGIN_HEADER } from "@chorus/contracts";
+import {
+  LOCAL_PROVIDER_ORIGIN_HEADER,
+  type OpencodeProviderOauthCompleteInput,
+  type OpencodeProviderOauthStartInput,
+} from "@chorus/contracts";
 import { Elysia } from "elysia";
 import type { ProviderService } from "../projects/providers/service";
 import type { ProjectService } from "../projects/service";
@@ -106,6 +110,25 @@ function makeProjectService() {
       ],
     })),
     launchAuthLogin: mock(async () => true),
+    oauth: {
+      complete: mock((_input: OpencodeProviderOauthCompleteInput) => ({
+        kind: "pending" as const,
+      })),
+      listMethods: mock(async (_providerID: string) => ({
+        methods: [{ label: "Sign in with OpenAI", method: 1 }],
+      })),
+      start: mock(async (_input: OpencodeProviderOauthStartInput) => ({
+        kind: "started" as const,
+        payload: {
+          attemptID: "2f24433a-31f6-400a-b7c3-64920902921b",
+          authorization: {
+            instructions: "Complete authorization",
+            method: "auto" as const,
+            url: "https://example.test/oauth",
+          },
+        },
+      })),
+    },
     openModels: mock(async () => true),
     openFolder: mock(async () => ({
       title: "repo",
@@ -134,7 +157,7 @@ function makeProjectService() {
       | "openModels"
       | "readProviderApiKey"
       | "runConnect"
-    >;
+    > & { oauth: Parameters<typeof createProviderRoutes>[0]["oauth"] };
 }
 
 function makeApp(
@@ -239,6 +262,49 @@ describe("project and provider routes", () => {
         providerID: "anthropic",
         key: "sample",
       });
+    } finally {
+      await app.stop();
+    }
+  });
+
+  test("OAuth methods, start, and complete require the local proxy", async () => {
+    const service = makeProjectService();
+    const app = makeApp(service).listen({ hostname: "127.0.0.1", port: 0 });
+    try {
+      const target = app.server?.url;
+      if (!target) {
+        throw new Error("Missing test server URL");
+      }
+      const attemptID = "2f24433a-31f6-400a-b7c3-64920902921b";
+      const actions = [
+        ["methods", { providerID: "openai" }],
+        ["start", { method: 1, providerID: "openai" }],
+        ["complete", { attemptID }],
+      ] as const;
+      for (const [action, input] of actions) {
+        const url = new URL(`/opencode/provider-oauth-${action}`, target);
+        const request = (origin: string) =>
+          fetch(url, {
+            body: JSON.stringify(input),
+            headers: {
+              "content-type": "application/json",
+              [LOCAL_PROVIDER_ORIGIN_HEADER]: origin,
+            },
+            method: "POST",
+          });
+        const denied = await request("https://remote.example");
+        expect(denied.status).toBe(403);
+        expect(denied.headers.get("cache-control")).toBe("no-store");
+
+        const allowed = await request("http://127.0.0.1:3000");
+        expect(allowed.status).toBe(200);
+        expect(allowed.headers.get("cache-control")).toBe("no-store");
+      }
+      expect(service.oauth.listMethods.mock.calls).toEqual([["openai"]]);
+      expect(service.oauth.start.mock.calls).toEqual([
+        [{ method: 1, providerID: "openai" }],
+      ]);
+      expect(service.oauth.complete.mock.calls).toEqual([[{ attemptID }]]);
     } finally {
       await app.stop();
     }

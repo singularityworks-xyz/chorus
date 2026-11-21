@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isLocalHttpOrigin } from "../../auth/local-origin";
 import { modelSelectionSchema } from "./models";
 
 export const opencodeModelSummarySchema = z.object({
@@ -121,7 +122,19 @@ export const opencodeProviderAuthCatalogSchema = z.object({
 export const opencodeProviderOauthAuthorizationSchema = z.object({
   instructions: z.string().min(1),
   method: z.union([z.literal("auto"), z.literal("code")]),
-  url: z.string().min(1),
+  url: z
+    .string()
+    .max(8192)
+    .refine((value) => {
+      if (!URL.canParse(value)) {
+        return false;
+      }
+      const url = new URL(value);
+      return (
+        !(url.username || url.password) &&
+        (url.protocol === "https:" || isLocalHttpOrigin(url.origin))
+      );
+    }),
 });
 
 export const opencodeProviderApiAuthInputSchema = z.object({
@@ -148,19 +161,48 @@ export const opencodeProviderApiKeyResponseSchema =
     key: z.string().min(1).nullable(),
   });
 
-export const opencodeProviderOauthAuthorizeInputSchema = z.object({
-  directory: z.string().min(1),
-  inputs: z.record(z.string(), z.string()).optional(),
-  method: z.number().int().nonnegative(),
-  providerID: z.string().min(1),
+const oauthMethodIndexSchema = z.number().int().nonnegative();
+
+export const opencodeProviderOauthMethodsSchema = z.object({
+  methods: z.array(
+    opencodeProviderAuthMethodSchema.omit({ type: true }).extend({
+      method: oauthMethodIndexSchema,
+    })
+  ),
 });
 
-export const opencodeProviderOauthCallbackInputSchema = z.object({
-  code: z.string().min(1),
-  directory: z.string().min(1),
-  method: z.number().int().nonnegative(),
-  providerID: z.string().min(1),
+export const opencodeProviderOauthStartInputSchema =
+  opencodeProviderApiKeyRequestSchema.extend({
+    inputs: z
+      .record(z.string().min(1).max(80), z.string().trim().max(2048))
+      .refine((inputs) => Object.keys(inputs).length <= 32)
+      .optional(),
+    method: oauthMethodIndexSchema,
+  });
+
+export const opencodeProviderOauthStartResponseSchema = z.object({
+  attemptID: z.uuid(),
+  authorization: opencodeProviderOauthAuthorizationSchema,
+  exchanging: z.literal(true).optional(),
 });
+
+export const opencodeProviderOauthCompleteInputSchema = z.object({
+  attemptID: z.uuid(),
+  cancel: z.literal(true).optional(),
+  code: z.string().trim().min(1).max(8192).optional(),
+});
+
+export const opencodeProviderOauthCompleteResponseSchema = z.discriminatedUnion(
+  "kind",
+  [
+    z.object({ kind: z.literal("pending") }),
+    z.object({ kind: z.literal("failed") }),
+    z.object({
+      kind: z.literal("configured"),
+      providerIDs: opencodeConfigureProviderResponseSchema.shape.providerIDs,
+    }),
+  ]
+);
 
 export type OpencodeModelSummary = z.infer<typeof opencodeModelSummarySchema>;
 
@@ -210,10 +252,30 @@ export type OpencodeConfigureProviderApiKeyInput = z.infer<
   typeof opencodeConfigureProviderApiKeyInputSchema
 >;
 
-export type OpencodeProviderOauthAuthorizeInput = z.infer<
-  typeof opencodeProviderOauthAuthorizeInputSchema
+export type OpencodeProviderOauthStartInput = z.infer<
+  typeof opencodeProviderOauthStartInputSchema
 >;
 
-export type OpencodeProviderOauthCallbackInput = z.infer<
-  typeof opencodeProviderOauthCallbackInputSchema
+export type OpencodeProviderOauthStartResponse = z.infer<
+  typeof opencodeProviderOauthStartResponseSchema
 >;
+
+export type OpencodeProviderOauthCompleteInput = z.infer<
+  typeof opencodeProviderOauthCompleteInputSchema
+>;
+
+export type OpencodeProviderOauthCompleteResponse = z.infer<
+  typeof opencodeProviderOauthCompleteResponseSchema
+>;
+
+export function isOpencodeProviderAuthPromptVisible(
+  prompt: Pick<z.infer<typeof opencodeProviderAuthPromptTextSchema>, "when">,
+  inputs: Readonly<Record<string, string>>
+): boolean {
+  const when = prompt.when;
+  if (!when) {
+    return true;
+  }
+  const value = Object.hasOwn(inputs, when.key) ? inputs[when.key] : undefined;
+  return when.op === "eq" ? value === when.value : value !== when.value;
+}

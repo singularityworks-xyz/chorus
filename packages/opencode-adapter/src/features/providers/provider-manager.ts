@@ -220,17 +220,23 @@ export class ProviderManager {
   async getAuthMethods(input: {
     directory?: string;
     providerID: string;
+    signal?: AbortSignal;
     workspace?: string;
   }): Promise<OpencodeProviderAuthCatalog> {
-    const result = await this.client.provider.auth({
-      directory: input.directory,
-      workspace: input.workspace,
-    });
+    const result = await this.client.provider.auth(
+      {
+        directory: input.directory,
+        workspace: input.workspace,
+      },
+      { signal: input.signal }
+    );
 
     const authMethods = unwrap(result, "provider.auth");
 
     return {
-      methods: authMethods[input.providerID] ?? [],
+      methods: Object.hasOwn(authMethods, input.providerID)
+        ? (authMethods[input.providerID] ?? [])
+        : [],
     };
   }
 
@@ -239,33 +245,41 @@ export class ProviderManager {
     inputs?: Record<string, string>;
     method: number;
     providerID: string;
+    signal?: AbortSignal;
     workspace?: string;
   }): Promise<OpencodeProviderOauthAuthorization> {
-    const result = await this.client.provider.oauth.authorize({
-      providerID: input.providerID,
-      directory: input.directory,
-      workspace: input.workspace,
-      method: input.method,
-      inputs: input.inputs,
-    });
+    const result = await this.client.provider.oauth.authorize(
+      {
+        providerID: input.providerID,
+        directory: input.directory,
+        workspace: input.workspace,
+        method: input.method,
+        inputs: input.inputs,
+      },
+      { signal: input.signal }
+    );
 
     return unwrap(result, "provider.oauth.authorize");
   }
 
   async completeOauth(input: {
-    code: string;
+    code?: string;
     directory?: string;
     method: number;
     providerID: string;
+    signal?: AbortSignal;
     workspace?: string;
   }): Promise<boolean> {
-    const result = await this.client.provider.oauth.callback({
-      providerID: input.providerID,
-      directory: input.directory,
-      workspace: input.workspace,
-      method: input.method,
-      code: input.code,
-    });
+    const result = await this.client.provider.oauth.callback(
+      {
+        providerID: input.providerID,
+        directory: input.directory,
+        workspace: input.workspace,
+        method: input.method,
+        code: input.code,
+      },
+      { signal: input.signal }
+    );
 
     return unwrap(result, "provider.oauth.callback");
   }
