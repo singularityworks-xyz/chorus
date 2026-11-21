@@ -22,6 +22,7 @@ export type ApiKeyTarget =
 
 const model = z.object({ id: z.string() });
 const modelList = z.object({ data: z.array(model) });
+const creditAmount = z.union([z.number(), z.string().min(1)]);
 
 function authenticated(
   url: string,
@@ -161,7 +162,7 @@ const overrides = new Map<string, ApiKeyTarget>([
     "vercel",
     authenticated(
       "https://ai-gateway.vercel.sh/v1/credits",
-      z.object({ balance: z.number(), total_used: z.number() })
+      z.object({ balance: creditAmount, total_used: creditAmount })
     ),
   ],
   [

@@ -199,6 +199,7 @@ export function SettingsMenu() {
     configureCredentialProvider,
     configureProviderApiKey,
     isLoading: isLoadingProviderStatus,
+    onProviderConfigured,
     openOpencodeAuthLogin,
     openOpencodeModels,
     providerStatus,
@@ -242,6 +243,7 @@ export function SettingsMenu() {
         onConfigureCredentialProvider={configureCredentialProvider}
         onOpenOpencodeAuthLogin={openOpencodeAuthLogin}
         onOpenOpencodeModels={openOpencodeModels}
+        onProviderConfigured={onProviderConfigured}
         onRefreshProviderStatus={refreshProviderStatus}
         providerStatus={providerStatus}
         settingsError={settingsError}

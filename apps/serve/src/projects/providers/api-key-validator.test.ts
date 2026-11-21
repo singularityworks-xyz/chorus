@@ -28,6 +28,12 @@ test.each([
     { data: { label: "fixture" } },
   ],
   ["groq", "https://api.groq.com/openai/v1/models", null, modelList],
+  [
+    "vercel",
+    "https://ai-gateway.vercel.sh/v1/credits",
+    null,
+    { balance: "4.99999992", total_used: "0.00000008" },
+  ],
 ])("validates %s against its own HTTPS endpoint", async (providerID, url, version, payload) => {
   await expect(
     validateProviderApiKey({ providerID, key: "sample" }, (target, init) => {

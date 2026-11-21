@@ -86,9 +86,11 @@ export function SavedProviderApiKey({ providerID }: { providerID: string }) {
 }
 
 export function ConfigureProviderApiKey({
+  mayUseModel,
   onConfigure,
   providerID,
 }: {
+  mayUseModel?: boolean;
   onConfigure: (
     input: OpencodeConfigureProviderApiKeyInput
   ) => Promise<string | null>;
@@ -140,6 +142,12 @@ export function ConfigureProviderApiKey({
           {validating ? "Validating…" : "Configure"}
         </button>
       </div>
+      {mayUseModel ? (
+        <p className="text-[11px] text-white/60">
+          Key validation may send a short test prompt and incur a provider
+          charge.
+        </p>
+      ) : null}
       {state.kind === "error" ? (
         <p className="text-[11px] text-rose-200" role="alert">
           {state.message}

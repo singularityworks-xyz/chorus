@@ -111,6 +111,7 @@ export function useProviderSettings(isSessionLive: boolean) {
       (provider) => provider.connected
     ).length,
     providerStatus,
+    onProviderConfigured,
     refreshProviderStatus,
     async configureProviderApiKey(input: OpencodeConfigureProviderApiKeyInput) {
       const result = await configureOpenCodeProviderApiKey(input);
@@ -123,6 +124,12 @@ export function useProviderSettings(isSessionLive: boolean) {
     async configureCredentialProvider(providerID: string) {
       try {
         const payload = await configureOpenCodeProvider(providerID);
+        if (!payload.configured) {
+          setSettingsError(
+            "Finish or cancel the provider sign-in before enabling a stored credential."
+          );
+          return;
+        }
         onProviderConfigured(providerID, payload.providerIDs);
       } catch (error) {
         setSettingsError(

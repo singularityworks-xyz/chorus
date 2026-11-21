@@ -6,6 +6,8 @@ const PROVIDERS_ROUTE = /\/api\/providers(?:\?.*)?$/;
 const OPENAI_ROW = /^OpenAI/;
 const CLAUDE_ROW = /^Claude/;
 const CUSTOM_ROW = /^Custom Provider/;
+const OAUTH_ROW = /^OAuth Provider/;
+const oauthMethods: ("auto" | "code")[] = ["auto", "code"];
 
 const providers: OpencodeProviderStatus[] = [
   {
@@ -147,7 +149,7 @@ test("searches providers and manages API keys from Settings", async ({
 
   await page.getByRole("button", { name: CUSTOM_ROW }).click();
   await expect(
-    page.getByText("Use OpenCode auth login to authenticate this provider.")
+    page.getByText("This provider needs additional setup in OpenCode.")
   ).toBeVisible();
   await settings.getByRole("button", { name: "Voice & Speech" }).click();
   await expect(
@@ -163,6 +165,147 @@ test("searches providers and manages API keys from Settings", async ({
   await expect(search).toBeHidden();
 });
 
+for (const method of oauthMethods) {
+  test(`connects a provider with ${method} OAuth from Settings`, async ({
+    page,
+  }) => {
+    let configured = false;
+    let completionRequests = 0;
+    const providerID = "oauth-provider";
+    const attemptID = crypto.randomUUID();
+    const authorizationUrl = "https://provider.example/sign-in";
+    await page
+      .context()
+      .route(authorizationUrl, (route) =>
+        route.fulfill({ body: "Provider sign-in" })
+      );
+    await page.route(PROVIDERS_ROUTE, (route) =>
+      route.fulfill({
+        json: {
+          providers: [
+            {
+              id: providerID,
+              name: "OAuth Provider",
+              connected: configured,
+              modelCount: 2,
+              supportsApi: method === "code",
+              supportsApiKeySetup: method === "code",
+              supportsOauth: true,
+            },
+          ],
+        },
+      })
+    );
+    await page.route("**/api/opencode/auth-credentials", (route) =>
+      route.fulfill({
+        json: {
+          credentials: configured ? [{ id: providerID, type: "oauth" }] : [],
+        },
+      })
+    );
+    await page.route("**/api/opencode/configured-providers", (route) =>
+      route.fulfill({ json: { providerIDs: configured ? [providerID] : [] } })
+    );
+    await page.route("**/api/opencode/provider-oauth-methods", (route) =>
+      route.fulfill({
+        json: {
+          methods: [
+            {
+              method: 1,
+              label: "Sign in with an account",
+              prompts: [
+                {
+                  key: "deployment",
+                  message: "Deployment",
+                  options: [
+                    { label: "Public", value: "public" },
+                    { label: "Enterprise", value: "enterprise" },
+                  ],
+                  type: "select",
+                },
+                {
+                  key: "domain",
+                  message: "Enterprise domain",
+                  type: "text",
+                  when: { key: "deployment", op: "eq", value: "enterprise" },
+                },
+              ],
+            },
+            { method: 3, label: "Alternate sign-in" },
+          ],
+        },
+      })
+    );
+    await page.route("**/api/opencode/provider-oauth-start", (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        inputs: { deployment: "enterprise", domain: "work.example" },
+        method: 1,
+        providerID,
+      });
+      return route.fulfill({
+        json: {
+          attemptID,
+          authorization: {
+            instructions: "Sign in with your provider account.",
+            method,
+            url: authorizationUrl,
+          },
+        },
+      });
+    });
+    await page.route("**/api/opencode/provider-oauth-complete", (route) => {
+      completionRequests += 1;
+      if (completionRequests === 1) {
+        expect(route.request().postDataJSON()).toEqual(
+          method === "code"
+            ? { attemptID, code: "fixture-code" }
+            : { attemptID }
+        );
+        return route.fulfill({ json: { kind: "pending" } });
+      }
+      expect(route.request().postDataJSON()).toEqual({ attemptID });
+      configured = true;
+      return route.fulfill({
+        json: { kind: "configured", providerIDs: [providerID] },
+      });
+    });
+
+    await signIn(page);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "Provider settings" });
+    const provider = settings.getByRole("button", { name: OAUTH_ROW });
+    await provider.click();
+    const keyInput = settings.getByLabel("API key", { exact: true });
+    if (method === "code") {
+      await expect(keyInput).toBeVisible();
+      await expect(settings.getByLabel("Sign-in method")).toHaveCount(0);
+      await settings
+        .getByRole("button", { name: "I don’t have an API key" })
+        .click();
+    }
+    await expect(keyInput).toHaveCount(0);
+    await expect(settings.getByLabel("Sign-in method")).toBeVisible();
+    await expect(settings.getByLabel("Enterprise domain")).toHaveCount(0);
+    await settings.getByLabel("Deployment").selectOption("enterprise");
+    await settings.getByLabel("Enterprise domain").fill("work.example");
+    await settings
+      .getByRole("button", { name: "Sign in", exact: true })
+      .click();
+    const popup = page.waitForEvent("popup");
+    await settings.getByRole("link", { name: "Open sign-in page" }).click();
+    await (await popup).close();
+    if (method === "code") {
+      expect(completionRequests).toBe(0);
+      await settings.getByLabel("Authorization code").fill("fixture-code");
+      await settings.getByRole("button", { name: "Finish sign-in" }).click();
+    }
+    await expect(
+      provider.getByText("Authenticated", { exact: true })
+    ).toBeVisible();
+    expect(completionRequests).toBe(2);
+  });
+}
+
 test("secret routes reject non-local origins and forward local authenticated requests", async ({
   page,
 }) => {
@@ -175,6 +318,18 @@ test("secret routes reject non-local origins and forward local authenticated req
   });
   expect(rejected.status()).toBe(403);
   expect(rejected.headers()["cache-control"]).toBe("no-store");
+
+  for (const action of ["methods", "start", "complete"]) {
+    const oauthRejected = await page.request.post(
+      `/api/opencode/provider-oauth-${action}`,
+      {
+        data: { providerID },
+        headers: { origin: "https://remote.example" },
+      }
+    );
+    expect(oauthRejected.status()).toBe(403);
+    expect(oauthRejected.headers()["cache-control"]).toBe("no-store");
+  }
 
   const local = await page.evaluate(
     async ({ path, providerID }) => {

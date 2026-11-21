@@ -1,7 +1,6 @@
 import {
   isLocalHttpOrigin,
   LOCAL_PROVIDER_ORIGIN_HEADER,
-  type opencodeProviderApiKeyRequestSchema,
 } from "@chorus/contracts";
 import { cookies, headers as requestHeaders } from "next/headers";
 import { mutationOriginMatches } from "./request-origin";
@@ -57,7 +56,11 @@ export async function proxyChorusJson(
 export async function proxyLocalProviderJson(
   request: Request,
   pathname: string,
-  schema: Pick<typeof opencodeProviderApiKeyRequestSchema, "safeParse">
+  schema: {
+    safeParse(
+      input: unknown
+    ): { success: true; data: unknown } | { success: false };
+  }
 ): Promise<Response> {
   const responseHeaders = { "cache-control": "no-store" };
   const origin = request.headers.get("origin");

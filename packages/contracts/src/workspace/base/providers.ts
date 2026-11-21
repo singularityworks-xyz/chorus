@@ -29,6 +29,7 @@ export const opencodeModelCatalogSchema = z.object({
 });
 
 export const opencodeProviderStatusSchema = z.object({
+  apiKeyValidationMayUseModel: z.boolean().optional(),
   connected: z.boolean(),
   id: z.string().min(1),
   modelCount: z.number().int().nonnegative(),

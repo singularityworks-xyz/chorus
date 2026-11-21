@@ -11,7 +11,11 @@ import type { OpencodeProviderCatalog as EngineProviderCatalog } from "@chorus/o
 import { AuthLoginLauncher } from "../auth-login";
 import { OpenCodeCredentialStore } from "../credential-store";
 import type { ProjectEngineContext } from "../engine-context";
-import { hasApiKeyVerifier, validateProviderApiKey } from "./api-key-validator";
+import {
+  apiKeyValidationMayUseModel,
+  hasApiKeyVerifier,
+  validateProviderApiKey,
+} from "./api-key-validator";
 import { ProviderOauthFlow } from "./oauth";
 
 const logger = createLogger(
@@ -349,6 +353,8 @@ function withApiKeySetup(
   return {
     providers: catalog.providers.map((provider) => ({
       ...provider,
+      apiKeyValidationMayUseModel:
+        apiKeyValidationMayUseModel(provider.id) || undefined,
       supportsApiKeySetup: hasApiKeyVerifier(provider.id),
     })),
   };

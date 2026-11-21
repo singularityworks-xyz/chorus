@@ -16,6 +16,7 @@ import {
   ConfigureProviderApiKey,
   SavedProviderApiKey,
 } from "./provider-api-key-controls";
+import { ProviderOauthSettings } from "./provider-oauth-settings";
 import {
   ProviderStatusRow,
   SettingsActionItem,
@@ -33,6 +34,7 @@ export function ProviderSettingsPanel({
   storedCredentials,
   onConfigureApiKey,
   onConfigureCredentialProvider,
+  onProviderConfigured,
   onOpenOpencodeAuthLogin,
   onOpenOpencodeModels,
   onRefreshProviderStatus,
@@ -46,6 +48,7 @@ export function ProviderSettingsPanel({
     input: OpencodeConfigureProviderApiKeyInput
   ) => Promise<string | null>;
   onConfigureCredentialProvider: (providerID: string) => Promise<void>;
+  onProviderConfigured: (providerID: string, providerIDs: string[]) => void;
   onOpenOpencodeAuthLogin: () => Promise<void>;
   onOpenOpencodeModels: () => Promise<void>;
   onRefreshProviderStatus: () => void;
@@ -65,7 +68,7 @@ export function ProviderSettingsPanel({
   const storedApiProviderIDs = new Set(
     storedCredentials.filter(({ type }) => type === "api").map(({ id }) => id)
   );
-  const canManageApiKeys =
+  const canManageCredentials =
     typeof window !== "undefined" && isLocalHttpOrigin(window.location.origin);
 
   return (
@@ -149,9 +152,12 @@ export function ProviderSettingsPanel({
                   provider={provider}
                 >
                   <ProviderDetails
-                    canManageApiKeys={canManageApiKeys}
+                    canManageCredentials={canManageCredentials}
                     hasStoredApiKey={storedApiProviderIDs.has(provider.id)}
                     onConfigureApiKey={onConfigureApiKey}
+                    onOauthConfigured={(providerIDs) =>
+                      onProviderConfigured(provider.id, providerIDs)
+                    }
                     provider={provider}
                   />
                 </ProviderStatusRow>
@@ -248,37 +254,74 @@ export function ProviderSettingsPanel({
 }
 
 function ProviderDetails({
-  canManageApiKeys,
+  canManageCredentials,
   hasStoredApiKey,
   onConfigureApiKey,
+  onOauthConfigured,
   provider,
 }: {
-  canManageApiKeys: boolean;
+  canManageCredentials: boolean;
   hasStoredApiKey: boolean;
   onConfigureApiKey: (
     input: OpencodeConfigureProviderApiKeyInput
   ) => Promise<string | null>;
+  onOauthConfigured: (providerIDs: string[]) => void;
   provider: OpencodeProviderStatus;
 }) {
-  const canConfigure = !provider.connected && provider.supportsApiKeySetup;
-  const canReveal = provider.connected && hasStoredApiKey;
-  if (canManageApiKeys && canReveal) {
-    return <SavedProviderApiKey providerID={provider.id} />;
-  }
-  if (canManageApiKeys && canConfigure) {
+  const [useAccount, setUseAccount] = useState(false);
+  if (provider.connected) {
+    if (hasStoredApiKey && canManageCredentials) {
+      return <SavedProviderApiKey providerID={provider.id} />;
+    }
     return (
-      <ConfigureProviderApiKey
-        onConfigure={onConfigureApiKey}
-        providerID={provider.id}
-      />
+      <p className="text-[11px] text-white/60">
+        {hasStoredApiKey
+          ? "Open Chorus on the host to reveal API keys."
+          : "No API key is saved for this provider."}
+      </p>
     );
   }
 
-  let message = "Use OpenCode auth login to authenticate this provider.";
-  if (canConfigure || canReveal) {
-    message = "Open Chorus on the host to manage API keys.";
-  } else if (provider.connected) {
-    message = "No API key is saved for this provider.";
+  const { supportsApiKeySetup, supportsOauth } = provider;
+  if (!(supportsApiKeySetup || supportsOauth)) {
+    return (
+      <p className="text-[11px] text-white/60">
+        This provider needs additional setup in OpenCode.
+      </p>
+    );
   }
-  return <p className="text-[11px] text-white/60">{message}</p>;
+  if (!canManageCredentials) {
+    return (
+      <p className="text-[11px] text-white/60">
+        Open Chorus on the host to connect this provider.
+      </p>
+    );
+  }
+
+  const showOauth = !supportsApiKeySetup || useAccount;
+  return (
+    <div className="space-y-2 text-[11px] text-white/70">
+      {showOauth ? (
+        <ProviderOauthSettings
+          onConfigured={onOauthConfigured}
+          providerID={provider.id}
+        />
+      ) : (
+        <ConfigureProviderApiKey
+          mayUseModel={provider.apiKeyValidationMayUseModel}
+          onConfigure={onConfigureApiKey}
+          providerID={provider.id}
+        />
+      )}
+      {supportsOauth && supportsApiKeySetup ? (
+        <button
+          className="text-cyan-100/85 underline underline-offset-2 hover:text-cyan-50"
+          onClick={() => setUseAccount(!useAccount)}
+          type="button"
+        >
+          {showOauth ? "Use an API key" : "I don’t have an API key"}
+        </button>
+      ) : null}
+    </div>
+  );
 }

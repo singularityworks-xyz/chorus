@@ -91,9 +91,10 @@ export async function configureOpenCodeProviderApiKey(
   input: OpencodeConfigureProviderApiKeyInput
 ) {
   try {
-    const response = await postProviderApiKeyAction(
+    const response = await postLocalProviderAction(
       "/api/opencode/configure-provider-api-key",
-      input
+      input,
+      AbortSignal.timeout(30_000)
     );
     const payload: unknown = await response.json();
     if (!response.ok) {
@@ -124,6 +125,8 @@ function apiKeySetupErrorMessage(code?: unknown): string {
       return "Could not verify the API key with the provider. Try again.";
     case "provider_api_key_setup_unsupported":
       return "Authenticate this provider through OpenCode.";
+    case "provider_auth_in_progress":
+      return "A provider sign-in is in progress. Finish it and try again.";
     case "local_provider_request_required":
       return "Open Chorus on the host to configure API keys.";
     default:
@@ -135,7 +138,7 @@ export async function fetchOpenCodeProviderApiKey(
   providerID: string,
   signal: AbortSignal
 ) {
-  const response = await postProviderApiKeyAction(
+  const response = await postLocalProviderAction(
     "/api/opencode/provider-api-key",
     { providerID },
     signal
@@ -152,9 +155,9 @@ export async function fetchOpenCodeProviderApiKey(
   return result.key;
 }
 
-function postProviderApiKeyAction(
+export function postLocalProviderAction(
   path: string,
-  input: { providerID: string },
+  input: object,
   signal?: AbortSignal
 ) {
   return fetch(path, {
@@ -162,7 +165,7 @@ function postProviderApiKeyAction(
     cache: "no-store",
     headers: { "content-type": "application/json" },
     method: "POST",
-    signal: settingsRequestSignal(signal),
+    signal: signal ?? settingsRequestSignal(),
   });
 }
 
