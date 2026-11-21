@@ -29,7 +29,11 @@ export const agentStepSchema = z.object({
   summary: z.string().min(1),
   tool: z
     .object({
+      command: z.string().optional(),
+      cwd: z.string().optional(),
+      durationMs: z.number().nonnegative().optional(),
       error: z.string().optional(),
+      exitCode: z.number().int().optional(),
       input: z.string().optional(),
       name: z.string().min(1),
       output: z.string().optional(),
@@ -37,6 +41,7 @@ export const agentStepSchema = z.object({
       title: z.string().optional(),
     })
     .optional(),
+  turnId: z.string().min(1).optional(),
 });
 
 export const agentRunContextSchema = z.object({

@@ -218,6 +218,7 @@ export class WorkspaceAgentEventProcessor<TCommit> {
     const existing = deltas.get(key);
     if (existing) {
       existing.chunks.push(delta.delta);
+      existing.event.textKind ??= delta.textKind;
       existing.timestamp = delta.ts;
     } else {
       deltas.set(key, {

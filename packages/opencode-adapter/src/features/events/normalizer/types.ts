@@ -51,7 +51,11 @@ export interface NormalizedAgentEvent {
 }
 
 export interface NormalizedToolCall {
+  command?: string;
+  cwd?: string;
+  durationMs?: number;
   error?: string;
+  exitCode?: number;
   input?: string;
   name: string;
   output?: string;

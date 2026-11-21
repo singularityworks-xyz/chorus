@@ -22,5 +22,6 @@ export * from "./workspace/base/tasks";
 export * from "./workspace/events";
 export * from "./workspace/mutation-map";
 export * from "./workspace/projector";
+export { mergeAgentStep } from "./workspace/projector/run-state";
 export { findTaskInColumns } from "./workspace/projector/task-state";
 export * from "./workspace/protocol";

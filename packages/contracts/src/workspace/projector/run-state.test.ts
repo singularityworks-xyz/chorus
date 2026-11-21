@@ -107,6 +107,50 @@ describe("run and step events", () => {
     expect(columnOf(next, "in_progress")[0].run?.steps[0].id).toBe("part-abc");
   });
 
+  test("a terminal update keeps the exact command, input, and any streamed output", () => {
+    const command = "  git status --short\ngit diff --stat\n";
+    const input = JSON.stringify({ command, workdir: "/tmp/example" });
+    const running = {
+      id: "tool-1",
+      kind: "tool_call" as const,
+      status: "running" as const,
+      summary: "Check changes",
+      tool: {
+        command,
+        name: "bash",
+        input,
+        output: " M README.md",
+        state: "running" as const,
+      },
+      turnId: "msg_1",
+    };
+    const board = applyEventToBoard(makeBoard(), {
+      type: "step.upserted",
+      ts: T0,
+      boardId: BOARD,
+      taskId: TASK,
+      step: running,
+    });
+    const next = applyEventToBoard(board, {
+      type: "step.upserted",
+      ts: T0 + 20,
+      boardId: BOARD,
+      taskId: TASK,
+      step: {
+        ...running,
+        status: "done",
+        tool: { name: "bash", input: " { } ", output: "", state: "completed" },
+      },
+    });
+
+    expect(columnOf(next, "in_progress")[0].run?.steps[0].tool).toMatchObject({
+      command,
+      input,
+      output: " M README.md",
+      state: "completed",
+    });
+  });
+
   test("step.delta_appended appends to the target step", () => {
     const board = boardWithRun([
       {

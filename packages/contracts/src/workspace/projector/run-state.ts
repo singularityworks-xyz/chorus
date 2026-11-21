@@ -1,10 +1,46 @@
 import type { WorkspaceBoard } from "../base/boards";
 import type { AgentRunContext, AgentStep, Task } from "../base/tasks";
 import { isAgentResponseStep } from "../base/tasks";
+import type { WorkspaceEvent } from "../events";
 import { withTaskUpdated } from "./task-state";
 
 const SUMMARY_MAX = 72;
 const DEFAULT_RUN_MODEL = "OpenCode";
+const EMPTY_TOOL_INPUT = /^\{\s*\}$/;
+
+type StepDelta = Extract<WorkspaceEvent, { type: "step.delta_appended" }>;
+
+export function mergeAgentStep(prior: AgentStep, next: AgentStep): AgentStep {
+  const tool = next.tool;
+  const priorTool = prior.tool;
+  const hasToolInput =
+    tool?.input?.trim() && !EMPTY_TOOL_INPUT.test(tool.input.trim());
+  const keepReasoning =
+    next.kind === "thinking" &&
+    prior.kind === "thinking" &&
+    !next.content?.trim();
+
+  return {
+    ...next,
+    ...(keepReasoning && prior.content
+      ? { content: prior.content, summary: prior.summary }
+      : {}),
+    tool:
+      tool && priorTool
+        ? {
+            ...tool,
+            command: tool.command ?? priorTool.command,
+            cwd: tool.cwd ?? priorTool.cwd,
+            durationMs: tool.durationMs ?? priorTool.durationMs,
+            exitCode: tool.exitCode ?? priorTool.exitCode,
+            input: hasToolInput ? tool.input : (priorTool.input ?? tool.input),
+            output: tool.output || (priorTool.output ?? tool.output),
+            title: tool.title ?? priorTool.title,
+          }
+        : tool,
+    turnId: next.turnId ?? prior.turnId,
+  };
+}
 
 export function formatElapsed(startedAt: number, now: number): string {
   const elapsedMs = Math.max(now - startedAt, 0);
@@ -43,21 +79,8 @@ export function upsertStep(
   const existingIndex = run.steps.findIndex((entry) => entry.id === step.id);
 
   if (existingIndex !== -1) {
-    const priorTool = run.steps[existingIndex].tool;
-    const tool = step.tool;
-    const nextStep =
-      priorTool && tool
-        ? {
-            ...step,
-            tool: {
-              ...tool,
-              output: tool.output ?? priorTool.output,
-              title: tool.title ?? priorTool.title,
-            },
-          }
-        : step;
     const steps = run.steps.map((entry, index) =>
-      index === existingIndex ? nextStep : entry
+      index === existingIndex ? mergeAgentStep(entry, step) : entry
     );
     return { ...run, elapsed: formatElapsed(run.startedAt ?? now, now), steps };
   }
@@ -75,9 +98,7 @@ export function upsertStep(
 
 export function appendDelta(
   run: AgentRunContext,
-  stepId: string,
-  delta: string,
-  now: number
+  { delta, stepId, textKind, ts: now, turnId }: StepDelta
 ): AgentRunContext {
   const index = run.steps.findIndex((entry) => entry.id === stepId);
   if (index === -1) {
@@ -88,10 +109,13 @@ export function appendDelta(
         ...run.steps,
         {
           id: stepId,
-          kind: "response",
+          kind: textKind ?? "response",
           status: "running",
-          summary: delta.trim().slice(0, SUMMARY_MAX) || "Streaming response",
+          summary:
+            delta.trim().slice(0, SUMMARY_MAX) ||
+            (textKind === "thinking" ? "Thinking" : "Streaming response"),
           content: delta,
+          turnId,
         },
       ],
     };
@@ -105,6 +129,8 @@ export function appendDelta(
       ? {
           ...entry,
           content,
+          kind: textKind ?? existing.kind,
+          turnId: existing.turnId ?? turnId,
           summary:
             content.length > 0 ? content.slice(0, SUMMARY_MAX) : entry.summary,
         }

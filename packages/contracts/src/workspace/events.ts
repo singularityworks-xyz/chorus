@@ -169,6 +169,8 @@ export const stepDeltaAppendedEventSchema = boardScopedSchema.extend({
   delta: z.string(),
   stepId: z.string().min(1),
   taskId: z.string().min(1),
+  textKind: z.enum(["thinking", "response"]).optional(),
+  turnId: z.string().min(1).optional(),
   type: z.literal("step.delta_appended"),
 });
 

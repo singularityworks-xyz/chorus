@@ -244,7 +244,7 @@ export function applyCardEvent(
       return withRun(
         board,
         event.taskId,
-        (run) => appendDelta(run, event.stepId, event.delta, now),
+        (run) => appendDelta(run, event),
         now
       );
 

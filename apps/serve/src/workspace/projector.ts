@@ -37,6 +37,7 @@ function makeToolStep(
     status: statusByToolState[tool.state],
     summary: summaryOr(tool.title, `${tool.name} · ${tool.state}`),
     tool,
+    turnId: event.messageID,
   };
 
   if (event.fileDiff) {
@@ -71,6 +72,7 @@ function buildStep(event: NormalizedAgentEvent): AgentStep | null {
         thinking ? "Thinking" : "Streaming response"
       ),
       content: event.text,
+      turnId: event.messageID,
     };
   }
 
@@ -101,6 +103,7 @@ function buildStep(event: NormalizedAgentEvent): AgentStep | null {
       status: "error",
       summary: summaryOr(event.error, "Session error"),
       content: event.error,
+      turnId: event.messageID,
     };
   }
 
@@ -114,23 +117,18 @@ export function toWorkspaceEvents(
   const ts = event.timestamp;
   const events: WorkspaceEvent[] = [];
 
-  if (event.delta && event.partID) {
+  if (event.delta) {
     events.push({
       type: "step.delta_appended",
       boardId: scope.boardId,
       taskId: scope.taskId,
       ts,
-      stepId: stepIdFor(event),
+      stepId: event.partID
+        ? stepIdFor(event)
+        : `orphan-${event.messageID ?? event.sessionID ?? "stream"}`,
       delta: event.delta,
-    });
-  } else if (event.delta) {
-    events.push({
-      type: "step.delta_appended",
-      boardId: scope.boardId,
-      taskId: scope.taskId,
-      ts,
-      stepId: `orphan-${event.messageID ?? event.sessionID ?? "stream"}`,
-      delta: event.delta,
+      textKind: event.partType === "reasoning" ? "thinking" : undefined,
+      turnId: event.messageID,
     });
   } else {
     const step = buildStep(event);

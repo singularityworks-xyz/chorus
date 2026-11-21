@@ -67,6 +67,7 @@ describe("parts", () => {
 
     expect(result.activity).toBe("thinking");
     expect(result.tool).toEqual({
+      command: "git status",
       name: "bash",
       state: "running",
       title: "Inspect the repo",
@@ -212,6 +213,20 @@ describe("parts", () => {
 
     expect(result.activity).toBe("thinking");
     expect(result.text).toBe("let me think about this");
+
+    const delta = normalizeEvent({
+      id: "evt-reasoning-delta",
+      type: "message.part.delta",
+      properties: {
+        sessionID: "sess-1",
+        messageID: "msg-1",
+        partID: "part-1",
+        field: "text",
+        delta: " more text",
+      },
+    });
+
+    expect(delta).toMatchObject({ partType: "reasoning", delta: " more text" });
   });
 
   test("normalizes message.part.delta as a delta with a part id", () => {

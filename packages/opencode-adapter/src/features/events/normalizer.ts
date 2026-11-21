@@ -1,7 +1,9 @@
 import type { Event as OCEvent } from "@opencode-ai/sdk/v2";
 import {
   hasAssistantMessage,
+  isReasoningPart,
   recordAssistantMessage,
+  recordReasoningPart,
 } from "./normalizer/message-tracking";
 import { normalizeAssistantPart } from "./normalizer/parts";
 import type {
@@ -22,6 +24,9 @@ function normalizeMessagePartUpdated(
     return { ...base, sessionID };
   }
 
+  if (part.type === "reasoning") {
+    recordReasoningPart(scope, sessionID, messageID, part.id);
+  }
   return normalizeAssistantPart({ ...base, sessionID, messageID }, part);
 }
 
@@ -46,6 +51,9 @@ function normalizeMessagePartDelta(
     sessionID,
     messageID,
     partID: props.partID,
+    partType: isReasoningPart(scope, sessionID, messageID, props.partID)
+      ? "reasoning"
+      : undefined,
     delta: props.delta,
   };
 }

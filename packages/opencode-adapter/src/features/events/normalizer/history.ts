@@ -1,5 +1,8 @@
 import type { Part } from "@opencode-ai/sdk/v2";
-import { recordAssistantMessage } from "./message-tracking";
+import {
+  recordAssistantMessage,
+  recordReasoningPart,
+} from "./message-tracking";
 import { normalizeAssistantPart } from "./parts";
 import type { NormalizedAgentEvent, SessionMessageWithParts } from "./types";
 
@@ -33,6 +36,9 @@ export function normalizeSessionHistory(
     }
     recordAssistantMessage(scope, sessionID, message.info.id);
     for (const part of message.parts) {
+      if (part.type === "reasoning") {
+        recordReasoningPart(scope, sessionID, message.info.id, part.id);
+      }
       const event = normalizeHistoryPart(sessionID, message.info, part);
       if (event) {
         events.push(event);
