@@ -122,6 +122,35 @@ test("keeps verified child activity and lifecycle separate from the owning task"
   await restarted.applyBoardEvents(boardId, [
     {
       boardId,
+      plan: "Root result",
+      reviewApproved: true,
+      taskId: "task-1",
+      ts: Date.now(),
+      type: "board.task_plan_updated",
+    },
+    {
+      boardId,
+      session: { currentTaskId: "task-1", sessionId: parent, state: "active" },
+      ts: Date.now(),
+      type: "board.session_patched",
+    },
+  ]);
+  const implementationChild = await restarted.applyAgentEvent(
+    agentEvent({
+      sessionID: "implementation-child",
+      subagent: {
+        createdAt: Date.now(),
+        parentSessionId: parent,
+        title: "Check implementation",
+      },
+      type: "session.created",
+    })
+  );
+  expect(implementationChild?.events).toHaveLength(1);
+
+  await restarted.applyBoardEvents(boardId, [
+    {
+      boardId,
       column: "in_progress",
       task: {
         id: "task-2",

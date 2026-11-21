@@ -110,3 +110,29 @@ test("rejects recovery when the stored session belongs to a different checkout",
   );
   expect(bridge.sessionMessageActivity).not.toHaveBeenCalled();
 });
+
+test("retries historical activity after a temporary provider failure", async () => {
+  const { boardId, store } = await seedCompletedTasks();
+  const bridge = makeMockBridge();
+  bridge.sessionMessageActivity
+    .mockRejectedValueOnce(new Error("temporarily unavailable"))
+    .mockResolvedValueOnce([
+      {
+        activity: "writing",
+        messageID: "msg_1",
+        partID: "prt_1",
+        sessionID,
+        timestamp: startedAt,
+        tool: { command, name: "bash", state: "completed" },
+        type: "message.part.updated",
+      },
+    ]);
+  const service = new BoardTaskService(bridge, store);
+
+  await expect(service.recoverRunActivity(boardId, "task-1")).rejects.toThrow(
+    "Some run activity could not be recovered."
+  );
+  expect(await service.recoverRunActivity(boardId, "task-1")).toEqual({
+    recovered: 1,
+  });
+});

@@ -87,7 +87,7 @@ async function readTaskParts({
   directory: string;
   targets: RecoveryPlan;
   sessionId: string;
-}): Promise<NormalizedAgentEvent[]> {
+}) {
   const messageIds = new Set<string>();
   for (const step of targets.values()) {
     const messageId = getLegacyActivityMessageId(step);
@@ -97,6 +97,7 @@ async function readTaskParts({
   }
   const ids = [...messageIds];
   const parts: NormalizedAgentEvent[] = [];
+  let incomplete = false;
   for (let index = 0; index < ids.length; index += MESSAGE_FETCH_BATCH_SIZE) {
     const batch = await Promise.allSettled(
       ids
@@ -108,10 +109,12 @@ async function readTaskParts({
     for (const result of batch) {
       if (result.status === "fulfilled") {
         parts.push(...result.value);
+      } else {
+        incomplete = true;
       }
     }
   }
-  return parts;
+  return { incomplete, parts };
 }
 
 export async function recoverRunActivity(
@@ -148,7 +151,12 @@ export async function recoverRunActivity(
     );
   }
 
-  const parts = await readTaskParts({ directory, runtime, sessionId, targets });
+  const { incomplete, parts } = await readTaskParts({
+    directory,
+    runtime,
+    sessionId,
+    targets,
+  });
   const events = matchingRecoveryEvents(
     { boardId, taskId },
     targets,
@@ -160,5 +168,11 @@ export async function recoverRunActivity(
     events,
     (current) => stillHasRun(current, taskId, run)
   );
+  if (incomplete) {
+    throw new BoardTaskCommandError(
+      "session_history_unavailable",
+      "Some run activity could not be recovered. Try again."
+    );
+  }
   return { recovered: commit?.events.length ?? 0 };
 }

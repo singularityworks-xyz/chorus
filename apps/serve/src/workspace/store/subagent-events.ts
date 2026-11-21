@@ -19,6 +19,13 @@ interface SubagentOwner {
   task: Task;
 }
 
+function acceptsSubagentActivity(task: Task): boolean {
+  return (
+    !task.outcome ||
+    (task.outcome === "awaiting_review" && task.reviewApproved === true)
+  );
+}
+
 function subagentOwner(
   snapshot: WorkspaceSnapshot,
   sessionId: string
@@ -44,7 +51,11 @@ function currentSubagentOwner(
   sessionId: string
 ): SubagentOwner | undefined {
   const owner = subagentOwner(snapshot, sessionId);
-  if (owner && owner.currentTaskId === owner.task.id && !owner.task.outcome) {
+  if (
+    owner &&
+    owner.currentTaskId === owner.task.id &&
+    acceptsSubagentActivity(owner.task)
+  ) {
     return owner;
   }
 }
@@ -62,7 +73,7 @@ function activeParentOwner(
   const task = board.session.currentTaskId
     ? findTaskInColumns(board.columns, board.session.currentTaskId)
     : null;
-  if (task && !task.outcome) {
+  if (task && acceptsSubagentActivity(task)) {
     return { boardId: board.boardId, task };
   }
 }
