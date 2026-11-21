@@ -50,7 +50,12 @@ describe("board-events", () => {
         agentEvent({
           activity: "thinking",
           partID,
-          tool: { name: "read", state: "running" },
+          tool: {
+            name: "read",
+            output: "partial output",
+            state: "running",
+            title: "Reading configuration",
+          },
         })
       );
     }
@@ -71,6 +76,8 @@ describe("board-events", () => {
       "running",
     ]);
     expect(stepsOf(afterError)[0].tool?.error).toBe("File was not found");
+    expect(stepsOf(afterError)[0].tool?.output).toBe("partial output");
+    expect(stepsOf(afterError)[0].tool?.title).toBe("Reading configuration");
     expect(afterError.session.state).toBe("active");
     expect(column(afterError, "done")).toHaveLength(0);
   });

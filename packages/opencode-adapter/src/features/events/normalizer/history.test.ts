@@ -84,6 +84,7 @@ describe("history", () => {
             state: {
               error: "File was not found",
               input: { filePath: "notes.txt" },
+              metadata: { output: "partial output" },
               status: "error",
               time: { end: 1235, start: 1234 },
             },
@@ -98,6 +99,7 @@ describe("history", () => {
       error: "File was not found",
       input: JSON.stringify({ filePath: "notes.txt" }, null, 2),
       name: "read",
+      output: "partial output",
       state: "error",
     });
   });

@@ -41,6 +41,7 @@ export const agentStepSchema = z.object({
 
 export const agentRunContextSchema = z.object({
   elapsed: z.string().min(1),
+  executionStartStepIndex: z.number().int().nonnegative().optional(),
   model: z.string().min(1),
   sessionId: z.string().min(1).optional(),
   startedAt: z.number().optional(),

@@ -43,8 +43,21 @@ export function upsertStep(
   const existingIndex = run.steps.findIndex((entry) => entry.id === step.id);
 
   if (existingIndex !== -1) {
+    const priorTool = run.steps[existingIndex].tool;
+    const tool = step.tool;
+    const nextStep =
+      priorTool && tool
+        ? {
+            ...step,
+            tool: {
+              ...tool,
+              output: tool.output ?? priorTool.output,
+              title: tool.title ?? priorTool.title,
+            },
+          }
+        : step;
     const steps = run.steps.map((entry, index) =>
-      index === existingIndex ? step : entry
+      index === existingIndex ? nextStep : entry
     );
     return { ...run, elapsed: formatElapsed(run.startedAt ?? now, now), steps };
   }

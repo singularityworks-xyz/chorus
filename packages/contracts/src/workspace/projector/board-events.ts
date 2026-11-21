@@ -34,6 +34,14 @@ export function applyBoardScopedEvent(
           questionAnswers: event.questionAnswers ?? task.questionAnswers,
           questions: event.questions ?? task.questions,
           reviewApproved: event.reviewApproved ?? task.reviewApproved,
+          ...(task.run &&
+            event.reviewApproved === true &&
+            task.reviewApproved !== true && {
+              run: {
+                ...task.run,
+                executionStartStepIndex: task.run.steps.length,
+              },
+            }),
         })),
       };
     case "board.created":

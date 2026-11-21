@@ -22,7 +22,7 @@ export function normalizeAssistantPart(
       const status = state.status;
       const running = status === "running" || status === "pending";
       const partialOutput =
-        status === "running" ? state.metadata?.output : undefined;
+        "metadata" in state ? state.metadata?.output : undefined;
       const output = status === "completed" ? state.output : partialOutput;
       return {
         ...base,
