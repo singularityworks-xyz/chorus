@@ -42,6 +42,13 @@ const revertSchema = z.object({
 });
 const FIXTURE_CHANGE_PATH = "result.txt";
 const FIXTURE_CHANGE_CONTENT = "Scripted fixture change\n";
+const activityAction = z.enum([
+  "enable",
+  "tool",
+  "delta",
+  "response",
+  "complete",
+]);
 
 export function startScriptedEngine({
   port = 0,
@@ -58,6 +65,8 @@ export function startScriptedEngine({
   const encoder = new TextEncoder();
   let eventNumber = 0;
   let activeReasoningCursor = 0;
+  let activityDemo = false;
+  let activitySession: FixtureSession | undefined;
   const safeQuestionReplyDelayMs = Number.isFinite(questionReplyDelayMs)
     ? Math.min(10_000, Math.max(0, Math.floor(questionReplyDelayMs)))
     : 0;
@@ -108,6 +117,94 @@ export function startScriptedEngine({
     };
   }
 
+  function activityTool(entry: FixtureSession, completed: boolean) {
+    const time = Date.now();
+    const input = { filePath: "src/board.ts" };
+    const title = "Read board source";
+    return {
+      id: `tool-${entry.currentMessageId}`,
+      messageID: entry.currentMessageId,
+      sessionID: entry.session.id,
+      type: "tool",
+      callID: `call-${entry.currentMessageId}`,
+      tool: "read",
+      state: completed
+        ? {
+            status: "completed",
+            input,
+            title,
+            output: Array.from(
+              { length: 28 },
+              (_, index) => `Line ${index + 1}: exported board configuration`
+            ).join("\n"),
+            metadata: {},
+            time: { start: time, end: time },
+          }
+        : { status: "running", input, title, time: { start: time } },
+    } satisfies Part;
+  }
+
+  function advanceActivity(
+    action: Exclude<z.infer<typeof activityAction>, "enable">
+  ) {
+    const entry = activitySession;
+    if (!(entry?.busy && entry.canStreamReasoning)) {
+      return new Response(null, { status: 409 });
+    }
+    const sessionID = entry.session.id;
+    if (action === "delta") {
+      appendReasoningDelta(sessionID, "\n\nLive reasoning update received.");
+      emit(entry.session.directory, {
+        id: eventId(),
+        type: "message.part.updated",
+        properties: {
+          sessionID,
+          part: activityTool(entry, true),
+          time: Date.now(),
+        },
+      });
+    } else if (action === "response") {
+      emit(entry.session.directory, {
+        id: eventId(),
+        type: "message.part.updated",
+        properties: { sessionID, part: part(entry), time: Date.now() },
+      });
+      entry.text = "Preparing the implementation plan.";
+      emit(entry.session.directory, {
+        id: eventId(),
+        type: "message.part.delta",
+        properties: {
+          sessionID,
+          messageID: entry.currentMessageId,
+          partID: entry.currentTextPartId,
+          field: "text",
+          delta: entry.text,
+        },
+      });
+    } else if (action === "tool") {
+      emit(entry.session.directory, {
+        id: eventId(),
+        type: "message.part.updated",
+        properties: {
+          sessionID,
+          part: activityTool(entry, false),
+          time: Date.now(),
+        },
+      });
+    } else {
+      entry.text =
+        "## Implementation plan\n\n- Update the board activity panel.\n- Verify **live output** and review.";
+      emit(entry.session.directory, {
+        id: eventId(),
+        type: "message.part.updated",
+        properties: { sessionID, part: part(entry), time: Date.now() },
+      });
+      entry.canStreamReasoning = false;
+      status(entry, false);
+    }
+    return Response.json(true);
+  }
+
   function startTurn(entry: FixtureSession, agent: "build" | "plan") {
     const pendingPlanTimer = pendingPlanTimers.get(entry.session.id);
     if (pendingPlanTimer) {
@@ -153,6 +250,22 @@ export function startScriptedEngine({
     });
   }
 
+  async function activityRequest(request: Request) {
+    if (request.method !== "POST") {
+      return new Response(null, { status: 405 });
+    }
+    const action = activityAction.safeParse(await request.json());
+    if (!action.success) {
+      return new Response(null, { status: 400 });
+    }
+    if (action.data === "enable") {
+      activityDemo = true;
+      activitySession = undefined;
+      return Response.json(true);
+    }
+    return advanceActivity(action.data);
+  }
+
   function beginPlan(entry: FixtureSession) {
     startTurn(entry, "plan");
     entry.reasoning =
@@ -166,6 +279,11 @@ export function startScriptedEngine({
         time: Date.now(),
       },
     });
+    if (activityDemo) {
+      activityDemo = false;
+      activitySession = entry;
+      return;
+    }
     entry.text = [
       "1. Inspect the affected board flow and its existing state transitions.",
       "2. Make the smallest focused change while preserving the shared provider selection.",
@@ -500,6 +618,8 @@ export function startScriptedEngine({
         return questionReply(request, url, directory);
       }
       switch (url.pathname) {
+        case "/fixture/activity":
+          return activityRequest(request);
         case "/global/health":
           return Response.json({ healthy: true, version: "1.19.0" });
         case "/global/config":
