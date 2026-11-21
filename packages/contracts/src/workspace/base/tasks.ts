@@ -7,6 +7,7 @@ export const agentStepKindSchema = z.union([
   z.literal("file_edit"),
   z.literal("tool_call"),
   z.literal("command"),
+  z.literal("subagent"),
 ]);
 
 export const agentStepStatusSchema = z.union([
@@ -26,9 +27,17 @@ export const agentStepSchema = z.object({
   modifiedContent: z.string().optional(),
   originalContent: z.string().optional(),
   status: agentStepStatusSchema,
+  subagent: z
+    .object({
+      parentSessionId: z.string().min(1),
+      sessionId: z.string().min(1),
+    })
+    .optional(),
+  subagentSessionId: z.string().min(1).optional(),
   summary: z.string().min(1),
   tool: z
     .object({
+      childSessionId: z.string().min(1).optional(),
       command: z.string().optional(),
       cwd: z.string().optional(),
       durationMs: z.number().nonnegative().optional(),
@@ -195,6 +204,10 @@ export function isAgentResponseStep(step: AgentStep): boolean {
     !step.id.startsWith("permission.asked-") &&
     !step.id.startsWith("question.asked-")
   );
+}
+
+export function isPrimaryAgentResponseStep(step: AgentStep): boolean {
+  return !step.subagentSessionId && isAgentResponseStep(step);
 }
 
 export type AgentRunContext = z.infer<typeof agentRunContextSchema>;

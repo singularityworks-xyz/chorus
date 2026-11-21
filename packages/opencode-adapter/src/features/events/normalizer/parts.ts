@@ -24,6 +24,10 @@ function normalizeToolPart(
     partID: part.id,
     partType: "tool",
     tool: {
+      childSessionId:
+        part.tool === "task" && metadata?.parentSessionId === part.sessionID
+          ? nonEmptyString(metadata.sessionId)
+          : undefined,
       command: nonEmptyString(command),
       cwd: nonEmptyString(workdir),
       durationMs: running

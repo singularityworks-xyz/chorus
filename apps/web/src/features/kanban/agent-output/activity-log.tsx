@@ -3,8 +3,8 @@
 import { ArrowDownIcon } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useActivityDisclosures } from "./activity-disclosure-state";
-import { ActivityTurnRow } from "./activity-turn-row";
-import { groupActivityTurns } from "./activity-turns";
+import { ActivitySessionRows } from "./activity-session-rows";
+import { groupActivitySessions } from "./activity-sessions";
 import type { AgentStep } from "./types";
 
 const FOLLOW_DISTANCE_PX = 48;
@@ -33,17 +33,23 @@ export function ActivityLog({
   const followsLatest = useRef(isActive);
   const [showJump, setShowJump] = useState(false);
   const disclosures = useActivityDisclosures(storageKey);
-  const turns = useMemo(() => groupActivityTurns(steps), [steps]);
+  const session = useMemo(() => groupActivitySessions(steps), [steps]);
+  const hasActivity = session.turns.length > 0 || session.children.length > 0;
   const hasReasoning = steps.some(
     (step) => step.kind === "thinking" && step.content?.trim()
   );
 
   useLayoutEffect(() => {
     const scrollArea = viewport.current;
-    if (isActive && turns.length && followsLatest.current && scrollArea) {
+    if (
+      isActive &&
+      (session.turns.length || session.children.length) &&
+      followsLatest.current &&
+      scrollArea
+    ) {
       scrollArea.scrollTop = scrollArea.scrollHeight;
     }
-  }, [isActive, turns]);
+  }, [isActive, session]);
 
   useLayoutEffect(() => {
     const scrollArea = viewport.current;
@@ -77,19 +83,12 @@ export function ActivityLog({
         tabIndex={0}
       >
         <div ref={content}>
-          {turns.length ? (
-            <ol className="divide-y divide-white/8">
-              {turns.map((turn, index) => (
-                <li key={turn.id}>
-                  <ActivityTurnRow
-                    disclosures={disclosures}
-                    isActive={isActive}
-                    number={index + 1}
-                    turn={turn}
-                  />
-                </li>
-              ))}
-            </ol>
+          {hasActivity ? (
+            <ActivitySessionRows
+              disclosures={disclosures}
+              isActive={isActive}
+              session={session}
+            />
           ) : (
             <p className="px-1.5 py-2 text-white/65 text-xs">
               {isActive

@@ -187,6 +187,65 @@ export function startScriptedEngine({
     }
   }
 
+  function emitActivitySubagent(entry: FixtureSession) {
+    const sessionID = entry.session.id;
+    const child: FixtureSession = {
+      ...entry,
+      session: {
+        ...entry.session,
+        id: `child-${sessionID}`,
+        parentID: sessionID,
+        time: { created: Date.now(), updated: Date.now() },
+        title: "Inspect the board fixture",
+      },
+    };
+    const timestamp = Date.now();
+    emit(entry.session.directory, {
+      id: eventId(),
+      type: "session.created",
+      properties: { sessionID: child.session.id, info: child.session },
+    });
+    emit(entry.session.directory, {
+      id: eventId(),
+      type: "message.part.updated",
+      properties: {
+        sessionID,
+        time: timestamp,
+        part: {
+          id: `delegate-${entry.currentMessageId}`,
+          messageID: entry.currentMessageId,
+          sessionID,
+          type: "tool",
+          callID: `delegate-call-${entry.currentMessageId}`,
+          tool: "task",
+          state: {
+            status: "completed",
+            input: { description: child.session.title },
+            title: child.session.title,
+            output: "Inspected the fixture layout.",
+            metadata: {
+              parentSessionId: sessionID,
+              sessionId: child.session.id,
+            },
+            time: { start: timestamp, end: timestamp },
+          },
+        },
+      },
+    });
+    startTurn(child, "build");
+    child.text = "The child session found the board fixture.";
+    emit(entry.session.directory, {
+      id: eventId(),
+      type: "message.part.updated",
+      properties: {
+        sessionID: child.session.id,
+        part: part(child),
+        time: timestamp,
+      },
+    });
+    status(child, false);
+  }
+
   function advanceActivity(
     action: Exclude<z.infer<typeof activityAction>, "enable">
   ) {
@@ -217,6 +276,7 @@ export function startScriptedEngine({
         },
       });
     } else if (action === "tool") {
+      emitActivitySubagent(entry);
       emitActivityTools(entry, false);
     } else {
       entry.text =

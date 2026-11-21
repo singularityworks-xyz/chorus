@@ -1,4 +1,5 @@
-import { TerminalIcon, WrenchIcon } from "lucide-react";
+import { GitForkIcon, TerminalIcon, WrenchIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { ActivityCopy } from "./activity-copy";
 import {
@@ -127,18 +128,23 @@ export function ToolDetails({ step }: { step: AgentStep }) {
 }
 
 export function ToolActivityRow({
+  children,
   disclosures,
   step,
 }: {
+  children?: ReactNode;
   disclosures: ActivityDisclosures;
   step: AgentStep;
 }) {
   const { tool } = step;
   const { command } = toolData(step);
-  const Icon =
+  const ToolIcon =
     command || step.kind === "command" || tool?.name === "bash"
       ? TerminalIcon
       : WrenchIcon;
+  const Icon = children ? GitForkIcon : ToolIcon;
+  const label =
+    tool?.name ?? (step.kind === "command" ? "Command" : "Tool call");
   const preview =
     command?.trimStart().split("\n", 1)[0] || tool?.title || step.summary;
 
@@ -152,8 +158,7 @@ export function ToolActivityRow({
           />
           <span className="min-w-0 flex-1">
             <span className="block truncate font-medium text-white/90">
-              {tool?.name ??
-                (step.kind === "command" ? "Command" : "Tool call")}
+              {children ? "Subagent" : label}
             </span>
             <span
               className={cn(
@@ -180,6 +185,11 @@ export function ToolActivityRow({
       onToggle={() => disclosures.toggle(step.id)}
       open={disclosures.isOpen(step.id)}
     >
+      {children && (
+        <div className="ml-2.5 min-w-0 border-white/12 border-l pl-1.5">
+          {children}
+        </div>
+      )}
       <div className="min-w-0 px-1.5 pb-2">
         <ToolDetails step={step} />
       </div>

@@ -1,4 +1,4 @@
-import { isAgentResponseStep, type Task } from "@chorus/contracts";
+import { isPrimaryAgentResponseStep, type Task } from "@chorus/contracts";
 import { AgentMarkdown } from "../agent-output/agent-markdown";
 import type { ChangedFile } from "../types";
 import { TaskCardDiffSection } from "./diff-summary";
@@ -7,7 +7,7 @@ export function getTaskResultContent(task: Task): string | undefined {
   const start = task.run?.executionStartStepIndex;
   const steps = task.run?.steps.slice(start ?? 0) ?? [];
   const latestIndex = steps.findLastIndex(
-    (step) => isAgentResponseStep(step) && !!step.content?.trim()
+    (step) => isPrimaryAgentResponseStep(step) && !!step.content?.trim()
   );
 
   if (latestIndex === -1) {
@@ -17,7 +17,7 @@ export function getTaskResultContent(task: Task): string | undefined {
   const parts: string[] = [];
   for (let index = latestIndex; index >= 0; index--) {
     const step = steps[index];
-    if (!isAgentResponseStep(step)) {
+    if (!isPrimaryAgentResponseStep(step)) {
       break;
     }
     if (step.content?.trim()) {

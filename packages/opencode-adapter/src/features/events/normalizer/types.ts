@@ -44,6 +44,11 @@ export interface NormalizedAgentEvent {
   questions?: QuestionInfo[];
   sessionID?: string;
   sourceEventId?: string;
+  subagent?: {
+    createdAt: number;
+    parentSessionId: string;
+    title: string;
+  };
   text?: string;
   timestamp: number;
   tool?: NormalizedToolCall;
@@ -51,6 +56,7 @@ export interface NormalizedAgentEvent {
 }
 
 export interface NormalizedToolCall {
+  childSessionId?: string;
   command?: string;
   cwd?: string;
   durationMs?: number;

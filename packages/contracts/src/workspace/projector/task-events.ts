@@ -5,6 +5,7 @@ import {
   ensureRun,
   formatElapsed,
   upsertStep,
+  withExistingRun,
   withRun,
 } from "./run-state";
 import {
@@ -234,16 +235,20 @@ export function applyCardEvent(
 
     case "step.upserted":
       if (event.recovered) {
-        const columns = withTaskUpdated(board.columns, event.taskId, (task) => {
-          if (!task.run?.steps.some((step) => step.id === event.step.id)) {
-            return task;
+        return withExistingRun(board, event.taskId, (run) => {
+          if (!run.steps.some((step) => step.id === event.step.id)) {
+            return run;
           }
-          const steps = task.run.steps.map((step) =>
+          const steps = run.steps.map((step) =>
             step.id === event.step.id ? event.step : step
           );
-          return { ...task, run: { ...task.run, steps } };
+          return { ...run, steps };
         });
-        return columns === board.columns ? board : { ...board, columns };
+      }
+      if (event.step.subagentSessionId) {
+        return withExistingRun(board, event.taskId, (run) =>
+          upsertStep(run, event.step)
+        );
       }
       return withRun(
         board,
@@ -253,6 +258,11 @@ export function applyCardEvent(
       );
 
     case "step.delta_appended":
+      if (event.subagentSessionId) {
+        return withExistingRun(board, event.taskId, (run) =>
+          appendDelta(run, event)
+        );
+      }
       return withRun(
         board,
         event.taskId,

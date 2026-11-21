@@ -169,6 +169,7 @@ export const stepUpsertedEventSchema = boardScopedSchema.extend({
 export const stepDeltaAppendedEventSchema = boardScopedSchema.extend({
   delta: z.string(),
   stepId: z.string().min(1),
+  subagentSessionId: z.string().min(1).optional(),
   taskId: z.string().min(1),
   textKind: z.enum(["thinking", "response"]).optional(),
   turnId: z.string().min(1).optional(),

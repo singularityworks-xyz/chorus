@@ -1,4 +1,4 @@
-import { isAgentResponseStep, type Task } from "@chorus/contracts";
+import { isPrimaryAgentResponseStep, type Task } from "@chorus/contracts";
 
 export function getTaskReviewPlan(task: Task): string {
   const plan = task.plan ?? "";
@@ -15,7 +15,7 @@ export function getTaskReviewPlan(task: Task): string {
 
   return plan === legacyPlan
     ? steps
-        .filter(isAgentResponseStep)
+        .filter(isPrimaryAgentResponseStep)
         .map((step) => step.content)
         .filter((content) => content?.trim())
         .join("\n\n")

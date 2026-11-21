@@ -14,6 +14,7 @@ const toolLabels = new Map([
   ["glob", "Finding files"],
   ["grep", "Searching the code"],
   ["read", "Reading a file"],
+  ["task", "Running a subagent"],
   ["webfetch", "Fetching a page"],
   ["websearch", "Searching the web"],
   ["write", "Writing a file"],

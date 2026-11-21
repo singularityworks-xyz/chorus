@@ -113,6 +113,21 @@ export function normalizeEvent(
   };
 
   switch (raw.type) {
+    case "session.created": {
+      const { info, sessionID } = raw.properties;
+      return {
+        ...base,
+        sessionID,
+        subagent:
+          info.id === sessionID && info.parentID
+            ? {
+                createdAt: info.time.created,
+                parentSessionId: info.parentID,
+                title: info.title,
+              }
+            : undefined,
+      };
+    }
     case "message.part.updated":
       return normalizeMessagePartUpdated(base, raw, scope);
     case "message.part.delta":

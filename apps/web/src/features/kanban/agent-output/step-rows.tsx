@@ -4,6 +4,7 @@ import {
   MessageSquareIcon,
   ShieldCheckIcon,
 } from "lucide-react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { ActivityCopy } from "./activity-copy";
 import {
@@ -96,10 +97,12 @@ function TextStepRow({
 }
 
 export function GroupedStepRow({
+  children,
   disclosures,
   group,
   isActive,
 }: {
+  children?: ReactNode;
   disclosures: ActivityDisclosures;
   group: GroupedStep;
   isActive: boolean;
@@ -122,7 +125,11 @@ export function GroupedStepRow({
       );
     case "tool_call":
     case "command":
-      return <ToolActivityRow disclosures={disclosures} step={group.step} />;
+      return (
+        <ToolActivityRow disclosures={disclosures} step={group.step}>
+          {children}
+        </ToolActivityRow>
+      );
     default:
       return group satisfies never;
   }

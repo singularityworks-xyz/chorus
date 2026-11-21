@@ -12,6 +12,7 @@ const firstTurnLabel = /^Turn 1/;
 const reasoningLabel = /^Reasoning transcript/;
 const commandLabel = /^bash git status/;
 const readLabel = /^read Read board source/;
+const childLabel = /^Subagent Inspect the board fixture/;
 const responseLabel = /^Response/;
 const thinkingLabel =
   /Thinking|Triangulating|Connecting the dots|Working through it/;
@@ -175,6 +176,18 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
     );
   }
   await capture(page, testInfo.project.name, "exact-command");
+  const child = log.getByRole("button", { name: childLabel });
+  await expect(child).toHaveAttribute("aria-expanded", "false");
+  await child.click();
+  const childId = await child.getAttribute("aria-controls");
+  const childLog = log.locator(`[id="${childId}"]`);
+  await childLog.getByRole("button", { name: firstTurnLabel }).click();
+  await childLog.getByRole("button", { name: responseLabel }).click();
+  await expect(childLog).toContainText(
+    "The child session found the board fixture."
+  );
+  await capture(page, testInfo.project.name, "nested-subagent");
+  await child.click();
   await log.evaluate((element) => {
     element.scrollTop = 0;
   });

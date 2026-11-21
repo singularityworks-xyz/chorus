@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import {
   ActivityDisclosure,
@@ -9,11 +10,13 @@ import { GroupedStepRow } from "./step-rows";
 export function ActivityTurnRow({
   disclosures,
   isActive,
+  linked,
   number,
   turn,
 }: {
   disclosures: ActivityDisclosures;
   isActive: boolean;
+  linked: ReadonlyMap<string, ReactNode>;
   number: number;
   turn: ActivityTurn;
 }) {
@@ -56,7 +59,9 @@ export function ActivityTurnRow({
               disclosures={disclosures}
               group={group}
               isActive={isActive}
-            />
+            >
+              {"step" in group ? linked.get(group.step.id) : undefined}
+            </GroupedStepRow>
           </li>
         ))}
       </ol>
