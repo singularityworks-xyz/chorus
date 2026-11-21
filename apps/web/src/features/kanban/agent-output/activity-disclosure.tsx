@@ -22,11 +22,11 @@ export function ActivityDisclosure({
 }) {
   const id = useId();
   return (
-    <div className={className}>
+    <div className={cn("min-w-0", className)}>
       <button
         aria-controls={open ? id : undefined}
         aria-expanded={open}
-        className="nodrag flex min-h-10 w-full min-w-0 items-center gap-2 rounded-xs px-1.5 text-left text-white/80 text-xs hover:bg-white/5 focus-visible:outline-sky-300"
+        className="nodrag inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-xs px-1 text-left align-top text-white/80 text-xs hover:bg-white/5 focus-visible:outline-sky-300"
         onClick={onToggle}
         type="button"
       >

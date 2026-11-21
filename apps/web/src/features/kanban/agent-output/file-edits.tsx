@@ -137,17 +137,17 @@ export function ChangesBlock({
               failed ? "text-rose-300" : "text-sky-200/75"
             )}
           />
-          <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-baseline gap-1.5">
             <span
               className={cn(
-                "block truncate font-medium",
+                "shrink-0 font-medium",
                 failed ? "text-rose-200" : "text-white/90"
               )}
             >
               {failed ? "Edit failed" : "File edit"}
             </span>
             <span
-              className="block truncate font-mono text-white/65"
+              className="min-w-0 truncate font-mono text-white/65"
               title={fileLabel}
             >
               {fileLabel}
@@ -166,7 +166,7 @@ export function ChangesBlock({
       onToggle={() => disclosures.toggle(step.id)}
       open={disclosures.isOpen(step.id)}
     >
-      <div className="min-w-0 space-y-2 px-1.5 pb-2">
+      <div className="min-w-0 space-y-2 pb-1.5 pl-5">
         {canShowDiff && (
           <button
             aria-pressed={showDiff}

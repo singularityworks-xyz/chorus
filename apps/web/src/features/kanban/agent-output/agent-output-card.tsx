@@ -1,6 +1,6 @@
 "use client";
 
-import { ActivityIcon, ChevronDownIcon, SquareIcon } from "lucide-react";
+import { ActivityIcon, ChevronRightIcon, SquareIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { abortBoardTask } from "../task-abort-client";
@@ -93,14 +93,14 @@ export function AgentOutputCard({
   }
 
   return (
-    <div className="min-w-0 rounded-sm border border-white/10 bg-white/3">
-      <div className="flex min-w-0 items-center gap-1 pr-1.5">
+    <div className="min-w-0">
+      <div className="flex min-w-0 items-center gap-2">
         <button
           aria-controls={expanded ? logId : undefined}
           aria-describedby={isActive ? statusId : undefined}
           aria-expanded={expanded}
           aria-label={expanded ? "Hide run activity" : "Show run activity"}
-          className="nodrag flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xs px-2.5 text-left font-medium text-white/82 text-xs transition-colors hover:bg-white/5 focus-visible:outline-sky-300"
+          className="nodrag inline-flex min-h-7 min-w-0 max-w-full items-center gap-1.5 rounded-xs px-1 text-left font-medium text-white/82 text-xs transition-colors hover:bg-white/5 focus-visible:outline-sky-300"
           onClick={() => {
             if (!expanded) {
               recovery.recover();
@@ -109,6 +109,13 @@ export function AgentOutputCard({
           }}
           type="button"
         >
+          <ChevronRightIcon
+            aria-hidden="true"
+            className={cn(
+              "size-3 shrink-0 text-white/65 transition-transform motion-reduce:transition-none",
+              expanded && "rotate-90"
+            )}
+          />
           <ActivityIcon
             aria-hidden="true"
             className={cn(
@@ -128,17 +135,10 @@ export function AgentOutputCard({
               {steps.length} {steps.length === 1 ? "event" : "events"}
             </span>
           )}
-          <ChevronDownIcon
-            aria-hidden="true"
-            className={cn(
-              "size-3.5 shrink-0 text-white/65 transition-transform motion-reduce:transition-none",
-              expanded && "rotate-180"
-            )}
-          />
         </button>
         {isActive && (
           <button
-            className="nodrag flex min-h-8 shrink-0 items-center gap-1 rounded-xs px-1.5 font-medium text-rose-300 text-xs transition-colors hover:bg-rose-500/10 focus-visible:outline-rose-300 disabled:cursor-wait disabled:opacity-50"
+            className="nodrag inline-flex min-h-7 shrink-0 items-center gap-1 rounded-xs px-1.5 font-medium text-rose-300 text-xs transition-colors hover:bg-rose-500/10 focus-visible:outline-rose-300 disabled:cursor-wait disabled:opacity-50"
             disabled={stopping}
             onClick={handleAbort}
             title="Interrupt agent"

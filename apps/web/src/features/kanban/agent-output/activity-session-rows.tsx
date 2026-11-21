@@ -76,7 +76,7 @@ export function ActivitySessionRows({
   }
 
   return (
-    <ol className="min-w-0 divide-y divide-white/8">
+    <ol className="min-w-0 space-y-0.5">
       {session.turns.map((turn, index) => (
         <li key={turn.id}>
           <ActivityTurnRow

@@ -68,10 +68,10 @@ export function ActivityLog({
   }, [isActive]);
 
   return (
-    <div className="min-w-0 border-white/10 border-t">
+    <div className="mt-0.5 min-w-0 border-white/10 border-l">
       <section
         aria-label="Run activity log"
-        className="nodrag nowheel max-h-[min(20rem,45dvh)] overflow-y-auto overscroll-contain px-2 py-1 outline-none focus-visible:ring-1 focus-visible:ring-sky-300/70 focus-visible:ring-inset"
+        className="nodrag nowheel max-h-[min(20rem,45dvh)] overflow-y-auto overscroll-contain px-1.5 py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-sky-300/70 focus-visible:ring-inset"
         id={id}
         onScroll={(event) => {
           const nearLatest = isNearLatestScrollPosition(event.currentTarget);
@@ -106,7 +106,7 @@ export function ActivityLog({
       {isActive && showJump && (
         <div className="flex justify-end border-white/8 border-t px-2 py-1">
           <button
-            className="nodrag inline-flex min-h-8 items-center gap-1 rounded-xs px-1.5 text-sky-200/85 text-xs transition-colors hover:bg-white/8 focus-visible:outline-sky-300"
+            className="nodrag inline-flex min-h-7 items-center gap-1 rounded-xs px-1.5 text-sky-200/85 text-xs transition-colors hover:bg-white/8 focus-visible:outline-sky-300"
             onClick={() => {
               if (viewport.current) {
                 followsLatest.current = true;

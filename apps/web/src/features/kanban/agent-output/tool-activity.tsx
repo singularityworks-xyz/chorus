@@ -160,13 +160,13 @@ export function ToolActivityRow({
             aria-hidden="true"
             className="size-3.5 shrink-0 text-sky-200/75"
           />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium text-white/90">
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span className="shrink-0 font-medium text-white/90">
               {children ? "Subagent" : label}
             </span>
             <span
               className={cn(
-                "block truncate text-white/65",
+                "min-w-0 truncate text-white/65",
                 command && "font-mono"
               )}
               title={preview}
@@ -194,7 +194,7 @@ export function ToolActivityRow({
           {children}
         </div>
       )}
-      <div className="min-w-0 px-1.5 pb-2">
+      <div className="min-w-0 pb-1.5 pl-5">
         <ToolDetails step={step} />
       </div>
     </ActivityDisclosure>

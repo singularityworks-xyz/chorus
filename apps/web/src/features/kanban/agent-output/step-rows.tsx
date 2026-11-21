@@ -38,7 +38,7 @@ function TextStepRow({
   const approval = step.approvalKind ?? legacyApprovalKind(step.id);
   if (approval) {
     return (
-      <div className="flex min-h-10 items-center gap-2 pl-6 text-white/80 text-xs">
+      <div className="flex min-h-7 items-center gap-1.5 pl-5 text-white/80 text-xs">
         <ShieldCheckIcon
           aria-hidden="true"
           className="size-3.5 shrink-0 text-sky-200/75"
@@ -83,7 +83,7 @@ function TextStepRow({
       onToggle={() => disclosures.toggle(group.id)}
       open={disclosures.isOpen(group.id)}
     >
-      <div className="min-w-0 space-y-1 px-1.5 pb-2">
+      <div className="min-w-0 space-y-1 pb-1.5 pl-5">
         <AgentMarkdown className="text-white/85" content={content} />
         <div className="flex justify-end">
           <ActivityCopy

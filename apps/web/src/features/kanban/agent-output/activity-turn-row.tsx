@@ -52,7 +52,7 @@ export function ActivityTurnRow({
       onToggle={() => disclosures.toggle(turn.id)}
       open={disclosures.isOpen(turn.id)}
     >
-      <ol className="ml-2.5 min-w-0 border-white/12 border-l pl-1.5">
+      <ol className="ml-2.5 min-w-0 border-white/12 border-l pl-2">
         {turn.groups.map((group) => (
           <li key={"id" in group ? group.id : group.step.id}>
             <GroupedStepRow
