@@ -160,6 +160,7 @@ export const runStartedEventSchema = boardScopedSchema.extend({
 });
 
 export const stepUpsertedEventSchema = boardScopedSchema.extend({
+  recovered: z.literal(true).optional(),
   step: agentStepSchema,
   taskId: z.string().min(1),
   type: z.literal("step.upserted"),

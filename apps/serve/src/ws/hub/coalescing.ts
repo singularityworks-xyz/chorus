@@ -58,6 +58,7 @@ export function mergeRecords(
   if (current.type === "step.upserted" && incoming.type === "step.upserted") {
     if (
       current.taskId !== incoming.taskId ||
+      current.recovered !== incoming.recovered ||
       current.step.id !== incoming.step.id
     ) {
       return false;

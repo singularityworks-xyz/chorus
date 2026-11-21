@@ -8,6 +8,7 @@ import type {
   SessionForkInput,
   SessionPromptInput,
 } from "@chorus/oc-adapter";
+import { normalizeSessionHistory } from "@chorus/oc-adapter";
 
 type AdapterProvider = (directory: string) => Promise<OpenCodeAdapter>;
 
@@ -47,6 +48,30 @@ export class OpenCodeSessionCommands {
   async sessionMessages(sessionID: string, directory: string) {
     const adapter = await this.#adapterFor(directory);
     return adapter.sessions.messages(sessionID, { directory, limit: 200 });
+  }
+
+  async sessionMessageActivity(
+    sessionID: string,
+    messageID: string,
+    directory: string
+  ) {
+    const adapter = await this.#adapterFor(directory);
+    const message = await adapter.sessions.message(
+      sessionID,
+      messageID,
+      directory
+    );
+    if (message.info.id !== messageID || message.info.sessionID !== sessionID) {
+      return [];
+    }
+    const parts = message.parts.filter(
+      (part) => part.sessionID === sessionID && part.messageID === messageID
+    );
+    return normalizeSessionHistory(
+      sessionID,
+      [{ ...message, parts }],
+      "task-activity-history"
+    );
   }
 
   async promptSession(input: SessionPromptInput) {

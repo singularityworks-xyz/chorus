@@ -179,6 +179,14 @@ export const workspaceColumnIdSchema = z.enum([
 
 export type AgentStep = z.infer<typeof agentStepSchema>;
 
+const LEGACY_PART_STEP_ID = /^part-msg-(msg_[a-zA-Z0-9]+)-prt_[a-zA-Z0-9]+$/;
+
+export function getLegacyActivityMessageId(
+  step: AgentStep
+): string | undefined {
+  return step.turnId ? undefined : LEGACY_PART_STEP_ID.exec(step.id)?.[1];
+}
+
 export function isAgentResponseStep(step: AgentStep): boolean {
   return (
     step.kind === "response" &&

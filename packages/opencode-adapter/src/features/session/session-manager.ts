@@ -243,6 +243,15 @@ export class SessionManager {
     return unwrap(result, "session.messages");
   }
 
+  async message(sessionID: string, messageID: string, directory: string) {
+    const result = await this.client.session.message({
+      sessionID,
+      messageID,
+      directory,
+    });
+    return unwrap(result, "session.message");
+  }
+
   async diff(sessionID: string, directory?: string) {
     const result = await this.client.session.diff({ sessionID, directory });
     const entries = unwrap(result, "session.diff");

@@ -53,6 +53,15 @@ export function createBoardTaskRoutes({ boardTasks }: HttpRouteDependencies) {
     )
 
     .post(
+      "/boards/:boardID/tasks/:taskID/activity/recover",
+      ({ params }) =>
+        boardTasks.recoverRunActivity(params.boardID, params.taskID),
+      {
+        params: t.Object({ boardID: t.String(), taskID: t.String() }),
+      }
+    )
+
+    .post(
       "/boards/:boardID/tasks/:taskID/finalize-review",
       async ({ params, body }) => ({
         ...(await boardTasks.finalizeReview(

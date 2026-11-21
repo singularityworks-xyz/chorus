@@ -37,6 +37,7 @@ type RouteBoardTasks = Pick<
   | "finalizeReview"
   | "getSessionHistoryState"
   | "queuePrompt"
+  | "recoverRunActivity"
   | "rejectReview"
   | "retryTask"
   | "runQueuedTask"

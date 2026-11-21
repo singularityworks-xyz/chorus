@@ -7,6 +7,7 @@ import { abortBoardTask } from "../task-abort-client";
 import { ActivityLog } from "./activity-log";
 import { getActivityStatus, thinkingLabels } from "./activity-status";
 import type { AgentRunContext, AgentStep } from "./types";
+import { useActivityRecovery } from "./use-activity-recovery";
 
 const EMPTY_AGENT_STEPS: AgentStep[] = [];
 const THINKING_LABEL_INTERVAL_MS = 2700;
@@ -62,6 +63,7 @@ export function AgentOutputCard({
   const statusId = useId();
   const steps = run?.steps ?? EMPTY_AGENT_STEPS;
   const [expanded, setExpanded] = useState(false);
+  const recovery = useActivityRecovery({ boardId, isActive, steps, taskId });
   const [aborting, setAborting] = useState(false);
   const [stopAccepted, setStopAccepted] = useState(false);
   const [abortError, setAbortError] = useState<string | null>(null);
@@ -99,7 +101,12 @@ export function AgentOutputCard({
           aria-expanded={expanded}
           aria-label={expanded ? "Hide run activity" : "Show run activity"}
           className="nodrag flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xs px-2.5 text-left font-medium text-white/82 text-xs transition-colors hover:bg-white/5 focus-visible:outline-sky-300"
-          onClick={() => setExpanded(!expanded)}
+          onClick={() => {
+            if (!expanded) {
+              recovery.recover();
+            }
+            setExpanded(!expanded);
+          }}
           type="button"
         >
           <ActivityIcon
@@ -144,12 +151,24 @@ export function AgentOutputCard({
       </div>
 
       {expanded && (
-        <ActivityLog
-          id={logId}
-          isActive={isActive}
-          steps={steps}
-          storageKey={`chorus.activity:${JSON.stringify([boardId, taskId])}`}
-        />
+        <>
+          <ActivityLog
+            id={logId}
+            isActive={isActive}
+            steps={steps}
+            storageKey={`chorus.activity:${JSON.stringify([boardId, taskId])}`}
+          />
+          {(recovery.state === "loading" || recovery.state === "failed") && (
+            <p
+              className="border-white/10 border-t px-2.5 py-2 text-white/65 text-xs"
+              role="status"
+            >
+              {recovery.state === "loading"
+                ? "Checking saved run details…"
+                : "Could not check saved run details. Reopen activity to retry."}
+            </p>
+          )}
+        </>
       )}
       {isActive && abortError && (
         <p

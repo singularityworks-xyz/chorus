@@ -8,6 +8,7 @@ import type { RepositoryRegistry } from "../projects/repository-registry";
 import type { StoreCommit, WorkspaceStore } from "../workspace/store";
 import { BoardSessionRegistry } from "./board-session-registry";
 import type { BoardTaskBridge } from "./bridge";
+import { recoverRunActivity } from "./history/run-activity";
 import { BoardSessionHistory } from "./history/service";
 import { BoardTaskLifecycle } from "./lifecycle/service";
 import { BoardTaskQueue } from "./queue/service";
@@ -56,6 +57,10 @@ export class BoardTaskService {
 
   getSessionHistoryState(boardId: string) {
     return this.#history.getSessionHistoryState(boardId);
+  }
+
+  recoverRunActivity(boardId: string, taskId: string) {
+    return recoverRunActivity(this.#runtime, boardId, taskId);
   }
 
   sessionHistoryCommand(boardId: string, command: BoardSessionHistoryCommand) {

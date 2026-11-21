@@ -267,6 +267,18 @@ export class OpenCodeBridge {
     return this.#sessionCommands.sessionMessages(sessionID, directory);
   }
 
+  sessionMessageActivity(
+    sessionID: string,
+    messageID: string,
+    directory: string
+  ) {
+    return this.#sessionCommands.sessionMessageActivity(
+      sessionID,
+      messageID,
+      directory
+    );
+  }
+
   promptSession(
     input: Parameters<OpenCodeSessionCommands["promptSession"]>[0]
   ) {

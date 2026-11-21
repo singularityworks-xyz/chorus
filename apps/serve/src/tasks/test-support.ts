@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceBoard } from "@chorus/contracts";
-import type { Session } from "@chorus/oc-adapter";
+import type { NormalizedAgentEvent, Session } from "@chorus/oc-adapter";
 import { WorkspaceStore } from "../workspace/store";
 import type { BoardTaskService } from "./board-task-service";
 import type { BoardTaskBridge } from "./bridge";
@@ -62,6 +62,9 @@ export function makeMockBridge() {
     promptSession: mock(async () => undefined),
     promptSessionAsync: mock(async () => undefined),
     revertSession: mock(async () => ({ messageID: "message-1" })),
+    sessionMessageActivity: mock(
+      async (): Promise<NormalizedAgentEvent[]> => []
+    ),
     sessionMessages: mock(async () => [{ info: { role: "user" as const } }]),
     subscribeDirectory: mock(async () => undefined),
     unrevertSession: mock(async () => undefined),

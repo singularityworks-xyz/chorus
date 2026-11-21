@@ -233,6 +233,18 @@ export function applyCardEvent(
     }
 
     case "step.upserted":
+      if (event.recovered) {
+        const columns = withTaskUpdated(board.columns, event.taskId, (task) => {
+          if (!task.run?.steps.some((step) => step.id === event.step.id)) {
+            return task;
+          }
+          const steps = task.run.steps.map((step) =>
+            step.id === event.step.id ? event.step : step
+          );
+          return { ...task, run: { ...task.run, steps } };
+        });
+        return columns === board.columns ? board : { ...board, columns };
+      }
       return withRun(
         board,
         event.taskId,
