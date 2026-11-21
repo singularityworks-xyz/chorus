@@ -1,16 +1,13 @@
 "use client";
 
 import { BorderlessFileView, InlineDiffView } from "@chorus/monaco";
-import {
-  CheckCircle2Icon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  FilePenLineIcon,
-  Loader2Icon,
-  TriangleAlertIcon,
-} from "lucide-react";
-import { useState } from "react";
+import { FilePenLineIcon, TriangleAlertIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { cn } from "@/lib/utils";
+import {
+  ActivityDisclosure,
+  type ActivityDisclosures,
+} from "./activity-disclosure";
 import type { AgentStep, AgentStepStatus } from "./types";
 
 export function getFilePreviewContent(step: AgentStep) {
@@ -110,93 +107,88 @@ export function FileEditContents({
   );
 }
 
-export function ChangesBlock({ step }: { step: AgentStep }) {
-  const [expanded, setExpanded] = useState(false);
+export function ChangesBlock({
+  children,
+  disclosures,
+  step,
+}: {
+  children?: ReactNode;
+  disclosures: ActivityDisclosures;
+  step: AgentStep;
+}) {
   const [showDiff, setShowDiff] = useState(false);
   const hasOriginal = step.originalContent !== undefined;
   const hasModified = step.modifiedContent !== undefined;
   const hasActualChanges =
     (step.linesAdded ?? 0) > 0 || (step.linesRemoved ?? 0) > 0;
   const canShowDiff = hasOriginal && hasModified && hasActualChanges;
+  const failed = step.status === "error";
+  const Icon = failed ? TriangleAlertIcon : FilePenLineIcon;
+  const fileLabel = step.filePath ?? step.summary;
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2">
-        {step.status === "running" && (
-          <Loader2Icon className="size-3 shrink-0 animate-spin text-emerald-400/60" />
-        )}
-        {step.status === "error" && (
-          <TriangleAlertIcon
+    <ActivityDisclosure
+      label={
+        <>
+          <Icon
             aria-hidden="true"
-            className="size-3 shrink-0 text-red-400/80"
+            className={cn(
+              "size-3.5 shrink-0",
+              failed ? "text-rose-300" : "text-sky-200/75"
+            )}
           />
-        )}
-        {step.status === "done" && (
-          <CheckCircle2Icon
-            aria-hidden="true"
-            className="size-3 shrink-0 text-white/20"
-          />
-        )}
-
-        <FilePenLineIcon className="size-3 shrink-0 text-emerald-400" />
-        <span className="font-medium text-[0.65rem] text-emerald-400 uppercase tracking-wider">
-          {step.status === "error" ? "Edit failed" : "Edit"}
-        </span>
-
-        <span className="min-w-0 flex-1 truncate font-mono text-[0.72rem] text-white/60">
-          {step.summary}
-        </span>
-
-        <span className="flex shrink-0 items-center gap-1.5 text-[0.65rem]">
-          {step.linesAdded !== undefined && step.linesAdded > 0 && (
-            <span className="text-emerald-400/80">+{step.linesAdded}</span>
-          )}
-          {step.linesRemoved !== undefined && step.linesRemoved > 0 && (
-            <span className="text-red-400/70">-{step.linesRemoved}</span>
-          )}
-        </span>
-
+          <span className="min-w-0 flex-1">
+            <span
+              className={cn(
+                "block truncate font-medium",
+                failed ? "text-rose-200" : "text-white/90"
+              )}
+            >
+              {failed ? "Edit failed" : "File edit"}
+            </span>
+            <span
+              className="block truncate font-mono text-white/65"
+              title={fileLabel}
+            >
+              {fileLabel}
+            </span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1.5 text-[0.68rem]">
+            {(step.linesAdded ?? 0) > 0 && (
+              <span className="text-emerald-300">+{step.linesAdded}</span>
+            )}
+            {(step.linesRemoved ?? 0) > 0 && (
+              <span className="text-rose-300">-{step.linesRemoved}</span>
+            )}
+          </span>
+        </>
+      }
+      onToggle={() => disclosures.toggle(step.id)}
+      open={disclosures.isOpen(step.id)}
+    >
+      <div className="min-w-0 space-y-2 px-1.5 pb-2">
         {canShowDiff && (
           <button
-            aria-expanded={showDiff}
-            className={cn(
-              "shrink-0 rounded-xs px-1.5 py-0.5 font-medium text-[0.6rem] transition-colors",
-              showDiff
-                ? "bg-emerald-500/15 text-emerald-400"
-                : "text-white/30 hover:bg-white/10 hover:text-white/50"
-            )}
+            aria-pressed={showDiff}
+            className="nodrag min-h-8 rounded-xs px-1.5 text-white/70 text-xs hover:bg-white/8 focus-visible:outline-sky-300"
             onClick={() => setShowDiff(!showDiff)}
             type="button"
           >
-            {showDiff ? "Hide Diff" : "Diff"}
+            {showDiff ? "Show file" : "Show diff"}
           </button>
         )}
-
-        <button
-          aria-expanded={expanded}
-          aria-label={`${expanded ? "Collapse" : "Expand"} ${step.filePath ?? "file change"}`}
-          className="shrink-0 rounded-xs p-0.5 transition-colors hover:bg-white/10"
-          onClick={() => setExpanded(!expanded)}
-          type="button"
-        >
-          {expanded ? (
-            <ChevronDownIcon className="size-3 text-white/30" />
-          ) : (
-            <ChevronRightIcon className="size-3 text-white/20" />
-          )}
-        </button>
+        {step.filePath && (
+          <div className="overflow-hidden rounded-xs border border-white/8 bg-black/25">
+            <FileEditContents
+              canShowDiff={canShowDiff}
+              filePath={step.filePath}
+              showDiff={showDiff}
+              step={step}
+            />
+          </div>
+        )}
+        {children}
       </div>
-
-      {expanded && step.filePath && (
-        <div className="ml-5 overflow-hidden rounded-xs border border-white/5 bg-[#0d0d0d]">
-          <FileEditContents
-            canShowDiff={canShowDiff}
-            filePath={step.filePath}
-            showDiff={showDiff}
-            step={step}
-          />
-        </div>
-      )}
-    </div>
+    </ActivityDisclosure>
   );
 }

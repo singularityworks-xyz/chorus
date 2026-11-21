@@ -2,8 +2,9 @@
 
 import { ArrowDownIcon } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { groupSteps } from "./group-steps";
-import { GroupedStepRow } from "./step-rows";
+import { useActivityDisclosures } from "./activity-disclosure-state";
+import { ActivityTurnRow } from "./activity-turn-row";
+import { groupActivityTurns } from "./activity-turns";
 import type { AgentStep } from "./types";
 
 const FOLLOW_DISTANCE_PX = 48;
@@ -20,16 +21,29 @@ export function ActivityLog({
   id,
   isActive,
   steps,
+  storageKey,
 }: {
   id: string;
   isActive: boolean;
   steps: AgentStep[];
+  storageKey?: string;
 }) {
   const viewport = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const followsLatest = useRef(isActive);
   const [showJump, setShowJump] = useState(false);
-  const groups = useMemo(() => groupSteps(steps), [steps]);
+  const disclosures = useActivityDisclosures(storageKey);
+  const turns = useMemo(() => groupActivityTurns(steps), [steps]);
+  const hasReasoning = steps.some(
+    (step) => step.kind === "thinking" && step.content?.trim()
+  );
+
+  useLayoutEffect(() => {
+    const scrollArea = viewport.current;
+    if (isActive && turns.length && followsLatest.current && scrollArea) {
+      scrollArea.scrollTop = scrollArea.scrollHeight;
+    }
+  }, [isActive, turns]);
 
   useLayoutEffect(() => {
     const scrollArea = viewport.current;
@@ -37,23 +51,21 @@ export function ActivityLog({
     if (!(isActive && scrollArea && entries)) {
       return;
     }
-    const scrollToLatest = () => {
-      if (followsLatest.current) {
-        scrollArea.scrollTop = scrollArea.scrollHeight;
-      }
-    };
-    const observer = new ResizeObserver(scrollToLatest);
+    const observer = new ResizeObserver(() => {
+      const nearLatest = isNearLatestScrollPosition(scrollArea);
+      followsLatest.current = nearLatest;
+      setShowJump(!nearLatest);
+    });
     observer.observe(entries);
     observer.observe(scrollArea);
-    scrollToLatest();
     return () => observer.disconnect();
   }, [isActive]);
 
   return (
-    <div className="relative min-w-0 border-white/10 border-t">
+    <div className="min-w-0 border-white/10 border-t">
       <section
         aria-label="Run activity log"
-        className="nodrag nowheel max-h-72 overflow-y-auto overscroll-contain px-3 py-2.5 outline-none focus-visible:ring-1 focus-visible:ring-sky-300/70 focus-visible:ring-inset"
+        className="nodrag nowheel max-h-[min(20rem,45dvh)] overflow-y-auto overscroll-contain px-2 py-1 outline-none focus-visible:ring-1 focus-visible:ring-sky-300/70 focus-visible:ring-inset"
         id={id}
         onScroll={(event) => {
           const nearLatest = isNearLatestScrollPosition(event.currentTarget);
@@ -65,24 +77,30 @@ export function ActivityLog({
         tabIndex={0}
       >
         <div ref={content}>
-          {groups.length === 0 ? (
-            <p className="py-1 text-white/60 text-xs">
-              Waiting for the agent to send its first update…
-            </p>
-          ) : (
-            <ol className="space-y-3">
-              {groups.map((group) => (
-                <li
-                  key={
-                    group.kind === "thinking" || group.kind === "response"
-                      ? group.id
-                      : group.step.id
-                  }
-                >
-                  <GroupedStepRow group={group} isActive={isActive} />
+          {turns.length ? (
+            <ol className="divide-y divide-white/8">
+              {turns.map((turn, index) => (
+                <li key={turn.id}>
+                  <ActivityTurnRow
+                    disclosures={disclosures}
+                    isActive={isActive}
+                    number={index + 1}
+                    turn={turn}
+                  />
                 </li>
               ))}
             </ol>
+          ) : (
+            <p className="px-1.5 py-2 text-white/65 text-xs">
+              {isActive
+                ? "Waiting for the agent to send details…"
+                : "No activity details are available."}
+            </p>
+          )}
+          {!(isActive || hasReasoning) && (
+            <p className="px-1.5 py-2 text-white/65 text-xs">
+              No provider reasoning text is available for this run.
+            </p>
           )}
         </div>
       </section>

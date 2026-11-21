@@ -143,7 +143,14 @@ export function AgentOutputCard({
         )}
       </div>
 
-      {expanded && <ActivityLog id={logId} isActive={isActive} steps={steps} />}
+      {expanded && (
+        <ActivityLog
+          id={logId}
+          isActive={isActive}
+          steps={steps}
+          storageKey={`chorus.activity:${JSON.stringify([boardId, taskId])}`}
+        />
+      )}
       {isActive && abortError && (
         <p
           className="border-rose-500/20 border-t px-2.5 py-2 text-rose-200 text-xs"

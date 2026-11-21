@@ -144,6 +144,49 @@ export function startScriptedEngine({
     } satisfies Part;
   }
 
+  function activityCommand(entry: FixtureSession, completed: boolean) {
+    const time = Date.now();
+    return {
+      id: `command-${entry.currentMessageId}`,
+      messageID: entry.currentMessageId,
+      sessionID: entry.session.id,
+      type: "tool",
+      callID: `command-call-${entry.currentMessageId}`,
+      tool: "bash",
+      state: completed
+        ? {
+            status: "completed",
+            input: {},
+            title: "Inspect worktree",
+            output: "Working tree details\n2 files changed",
+            metadata: { exit: 0 },
+            time: { start: time - 12, end: time },
+          }
+        : {
+            status: "running",
+            input: {
+              command: "  git status --short\ngit diff --stat\n",
+              workdir: entry.session.directory,
+            },
+            title: "Inspect worktree",
+            time: { start: time },
+          },
+    } satisfies Part;
+  }
+
+  function emitActivityTools(entry: FixtureSession, complete: boolean) {
+    for (const part of [
+      activityCommand(entry, complete),
+      activityTool(entry, complete),
+    ]) {
+      emit(entry.session.directory, {
+        id: eventId(),
+        type: "message.part.updated",
+        properties: { sessionID: entry.session.id, part, time: Date.now() },
+      });
+    }
+  }
+
   function advanceActivity(
     action: Exclude<z.infer<typeof activityAction>, "enable">
   ) {
@@ -154,15 +197,7 @@ export function startScriptedEngine({
     const sessionID = entry.session.id;
     if (action === "delta") {
       appendReasoningDelta(sessionID, "\n\nLive reasoning update received.");
-      emit(entry.session.directory, {
-        id: eventId(),
-        type: "message.part.updated",
-        properties: {
-          sessionID,
-          part: activityTool(entry, true),
-          time: Date.now(),
-        },
-      });
+      emitActivityTools(entry, true);
     } else if (action === "response") {
       emit(entry.session.directory, {
         id: eventId(),
@@ -182,15 +217,7 @@ export function startScriptedEngine({
         },
       });
     } else if (action === "tool") {
-      emit(entry.session.directory, {
-        id: eventId(),
-        type: "message.part.updated",
-        properties: {
-          sessionID,
-          part: activityTool(entry, false),
-          time: Date.now(),
-        },
-      });
+      emitActivityTools(entry, false);
     } else {
       entry.text =
         entry.currentAgent === "plan"

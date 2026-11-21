@@ -3,11 +3,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ActivityLog } from "./activity-log";
 import { AgentOutputCard } from "./agent-output-card";
 import {
+  ChangesBlock,
   FileContentUnavailable,
   FileEditContents,
   getFilePreviewContent,
 } from "./file-edits";
+import { groupSteps } from "./group-steps";
+import { GroupedStepRow } from "./step-rows";
+import { ToolDetails } from "./tool-activity";
 import type { AgentStep } from "./types";
+
+const openDetails = { isOpen: () => true, toggle: () => undefined };
 
 describe("file edit output", () => {
   const step: AgentStep = {
@@ -51,10 +57,9 @@ describe("file edit output", () => {
 
   test("does not mark a failed file edit as completed", () => {
     const markup = renderToStaticMarkup(
-      <ActivityLog
-        id="log"
-        isActive={false}
-        steps={[{ ...step, status: "error" }]}
+      <ChangesBlock
+        disclosures={openDetails}
+        step={{ ...step, status: "error" }}
       />
     );
 
@@ -153,12 +158,34 @@ describe("AgentOutputCard before the first provider event", () => {
     expect(markup).not.toContain("No such file");
   });
 
-  test("lays out tool details, reasoning, and formatted responses in order", () => {
+  test("keeps turn entries collapsed until opened", () => {
     const markup = renderToStaticMarkup(
-      <ActivityLog id="log" isActive={false} steps={steps} />
+      <ActivityLog
+        id="log"
+        isActive={false}
+        steps={steps.map((step) => ({ ...step, turnId: "one" }))}
+      />
     );
 
     expect(markup).toContain('aria-label="Run activity log"');
+    expect(markup).toContain("Turn 1");
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).not.toContain("Reasoning transcript");
+    expect(markup).not.toContain("No such file");
+  });
+
+  test("lays out opened tool details, reasoning, and formatted responses in order", () => {
+    const markup = renderToStaticMarkup(
+      groupSteps(steps).map((group) => (
+        <GroupedStepRow
+          disclosures={openDetails}
+          group={group}
+          isActive={false}
+          key={"id" in group ? group.id : group.step.id}
+        />
+      ))
+    );
+
     expect(markup).toContain("Reasoning transcript");
     expect(markup).toContain("A reason from the provider.");
     expect(markup).toContain("No such file");
@@ -173,33 +200,47 @@ describe("AgentOutputCard before the first provider event", () => {
   });
 
   test("shows the exact command separately from other tool input and output", () => {
-    const command = "git status --short\ngit diff --stat";
+    const command = "  git status --short\ngit diff --stat\n";
     const markup = renderToStaticMarkup(
-      <ActivityLog
-        id="log"
-        isActive
-        steps={[
-          {
-            id: "bash-1",
-            kind: "tool_call",
-            status: "running",
-            summary: "Check the workspace",
-            tool: {
-              input: JSON.stringify({ command, workdir: "/tmp/project" }),
-              name: "bash",
-              output: " M app.ts",
-              state: "running",
-            },
+      <ToolDetails
+        step={{
+          id: "bash-1",
+          kind: "tool_call",
+          status: "running",
+          summary: "Check the workspace",
+          tool: {
+            input: JSON.stringify({ command, workdir: "/tmp/project" }),
+            name: "bash",
+            output: " M app.ts",
+            state: "running",
           },
-        ]}
+        }}
       />
     );
 
-    expect(markup).toContain(">Command</dt>");
+    expect(markup).toContain(">Command<div");
+    expect(markup).toContain('aria-label="Copy command"');
     expect(markup).toContain(`<code>${command}</code>`);
     expect(markup).toContain(">Input</dt>");
     expect(markup).toContain("/tmp/project");
     expect(markup).not.toContain("&quot;command&quot;");
     expect(markup).toContain(" M app.ts");
+  });
+
+  test("shows one availability note when completed reasoning parts are empty", () => {
+    const markup = renderToStaticMarkup(
+      <ActivityLog
+        id="log"
+        isActive={false}
+        steps={[
+          { ...steps[0], content: "", turnId: "one" },
+          { ...steps[0], content: "  ", id: "reasoning-2", turnId: "two" },
+          { ...steps[1], turnId: "two" },
+        ]}
+      />
+    );
+    const note = "No provider reasoning text is available for this run.";
+    expect(markup.split(note)).toHaveLength(2);
+    expect(markup).not.toContain("Reasoning transcript");
   });
 });

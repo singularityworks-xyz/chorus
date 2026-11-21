@@ -7,6 +7,12 @@ import { signIn, test } from "./workspace-fixture";
 const boardTitle = "Board activity walkthrough";
 const taskTitle = "Improve the board activity panel";
 const finalToolOutput = "Line 28: exported board configuration";
+const command = "  git status --short\ngit diff --stat\n";
+const firstTurnLabel = /^Turn 1/;
+const reasoningLabel = /^Reasoning transcript/;
+const commandLabel = /^bash git status/;
+const readLabel = /^read Read board source/;
+const responseLabel = /^Response/;
 const thinkingLabel =
   /Thinking|Triangulating|Connecting the dots|Working through it/;
 
@@ -116,9 +122,19 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
     await showActivity.focus();
     await showActivity.press("Enter");
   }
-  await expect(log).toContainText("src/board.ts");
-  await expect(log).toContainText("Read board source");
+  const turn = log.getByRole("button", { name: firstTurnLabel });
+  await expect(turn).toHaveAttribute("aria-expanded", "false");
+  await turn.click();
+  const reasoning = log.getByRole("button", { name: reasoningLabel });
+  const commandRow = log.getByRole("button", { name: commandLabel });
+  const read = log.getByRole("button", { name: readLabel });
+  await expect(reasoning).toHaveAttribute("aria-expanded", "false");
+  await expect(commandRow).toHaveAttribute("aria-expanded", "false");
+  await expect(log).not.toContainText("checking the task scope");
+  await reasoning.click();
   await expect(log).toContainText("checking the task scope");
+  await read.click();
+  await expect(log).toContainText("src/board.ts");
   await advance("delta");
   await expect(log).toContainText("Live reasoning update received.");
   await expect(log).toContainText(finalToolOutput);
@@ -143,8 +159,29 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
   });
   const jump = page.getByRole("button", { name: "Jump to latest" });
   await expect(jump).toBeVisible();
+  await commandRow.click();
+  const commandText = log
+    .locator("code")
+    .filter({ hasText: "git status --short" });
+  expect(await commandText.textContent()).toBe(command);
+  await expect(log).toContainText("Exit code");
+  if (!mobile) {
+    await page
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"]);
+    await log.getByRole("button", { name: "Copy command" }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      command
+    );
+  }
+  await capture(page, testInfo.project.name, "exact-command");
+  await log.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await expect(jump).toBeVisible();
   await advance("response");
-  await expect(log).toContainText("Preparing the implementation plan.");
+  const response = log.getByRole("button", { name: responseLabel });
+  await expect(response).toHaveAttribute("aria-expanded", "false");
   await expect.poll(() => log.evaluate((element) => element.scrollTop)).toBe(0);
   await jump.click();
   await expect(jump).toHaveCount(0);
