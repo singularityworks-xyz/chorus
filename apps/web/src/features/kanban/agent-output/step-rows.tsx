@@ -23,10 +23,40 @@ const toolStates: Record<NonNullable<AgentStep["tool"]>["state"], string> = {
   running: "Running",
 };
 
+function splitToolInput(input: string | undefined) {
+  if (!input) {
+    return {};
+  }
+  try {
+    const parsed: unknown = JSON.parse(input);
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      "command" in parsed &&
+      typeof parsed.command === "string" &&
+      parsed.command.trim()
+    ) {
+      const { command, ...args } = parsed;
+      return {
+        command,
+        input:
+          Object.keys(args).length > 0
+            ? JSON.stringify(args, null, 2)
+            : undefined,
+      };
+    }
+  } catch {
+    return { input };
+  }
+  return { input };
+}
+
 function ToolDetails({ step }: { step: AgentStep }) {
   const { tool } = step;
+  const { command, input } = splitToolInput(tool?.input);
   const details = [
-    ["Input", tool?.input],
+    ["Command", command],
+    ["Input", input],
     ["Output", tool?.output ?? step.content],
     ["Error", tool?.error],
   ];
@@ -44,7 +74,7 @@ function ToolDetails({ step }: { step: AgentStep }) {
                 label === "Error" ? "text-rose-200" : "text-white/78"
               )}
             >
-              {value}
+              {label === "Command" ? <code>{value}</code> : value}
             </dd>
           </div>
         ) : null
@@ -55,7 +85,10 @@ function ToolDetails({ step }: { step: AgentStep }) {
 
 function ToolCallRow({ step }: { step: AgentStep }) {
   const { tool } = step;
-  const Icon = step.kind === "command" ? TerminalIcon : WrenchIcon;
+  const Icon =
+    step.kind === "command" || tool?.name === "bash"
+      ? TerminalIcon
+      : WrenchIcon;
   const status = tool ? toolStates[tool.state] : undefined;
   return (
     <div className="space-y-1.5">
@@ -100,7 +133,7 @@ function TextStepRow({
   const failed = group.status === "error";
   const isThinking = group.kind === "thinking";
   let Icon = isThinking ? BrainIcon : MessageSquareIcon;
-  let label = isThinking ? "Reasoning" : "Response";
+  let label = isThinking ? "Reasoning transcript" : "Response";
   if (approval) {
     Icon = ShieldCheckIcon;
     label = group.summary;
@@ -108,7 +141,9 @@ function TextStepRow({
     Icon = CircleAlertIcon;
     label = "Error";
   }
-  const content = approval ? "" : group.content || group.summary;
+  const content = approval
+    ? ""
+    : group.content || (isThinking ? "" : group.summary);
 
   async function copy() {
     try {
@@ -159,6 +194,13 @@ function TextStepRow({
       </div>
       {content && (
         <AgentMarkdown className="ml-5 text-white/78" content={content} />
+      )}
+      {isThinking && !content && (
+        <p className="ml-5 text-white/60 text-xs">
+          {isActive && group.status === "running"
+            ? "Waiting for reasoning text…"
+            : "No reasoning text was recorded."}
+        </p>
       )}
       {copyState === "error" && (
         <p className="ml-5 text-rose-200 text-xs" role="alert">

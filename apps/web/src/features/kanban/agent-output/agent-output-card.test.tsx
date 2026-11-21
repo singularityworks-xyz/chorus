@@ -159,6 +159,7 @@ describe("AgentOutputCard before the first provider event", () => {
     );
 
     expect(markup).toContain('aria-label="Run activity log"');
+    expect(markup).toContain("Reasoning transcript");
     expect(markup).toContain("A reason from the provider.");
     expect(markup).toContain("No such file");
     expect(markup).toContain("src/example.ts");
@@ -169,5 +170,36 @@ describe("AgentOutputCard before the first provider event", () => {
       markup.indexOf("The <strong>response</strong> text")
     );
     expect(markup).toContain('aria-label="Copy response"');
+  });
+
+  test("shows the exact command separately from other tool input and output", () => {
+    const command = "git status --short\ngit diff --stat";
+    const markup = renderToStaticMarkup(
+      <ActivityLog
+        id="log"
+        isActive
+        steps={[
+          {
+            id: "bash-1",
+            kind: "tool_call",
+            status: "running",
+            summary: "Check the workspace",
+            tool: {
+              input: JSON.stringify({ command, workdir: "/tmp/project" }),
+              name: "bash",
+              output: " M app.ts",
+              state: "running",
+            },
+          },
+        ]}
+      />
+    );
+
+    expect(markup).toContain(">Command</dt>");
+    expect(markup).toContain(`<code>${command}</code>`);
+    expect(markup).toContain(">Input</dt>");
+    expect(markup).toContain("/tmp/project");
+    expect(markup).not.toContain("&quot;command&quot;");
+    expect(markup).toContain(" M app.ts");
   });
 });
