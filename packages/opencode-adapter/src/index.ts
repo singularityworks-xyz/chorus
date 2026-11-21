@@ -106,12 +106,16 @@ export class OpenCodeAdapter {
   readonly references: WorkspaceReferenceManager;
   readonly tui: TuiManager;
 
-  constructor(client: OpencodeClient, normalizationScope = "default") {
+  constructor(
+    client: OpencodeClient,
+    normalizationScope = "default",
+    fetcher?: typeof fetch
+  ) {
     this.client = client;
     this.#normalizationScope = normalizationScope;
     this.config = new ConfigManager(client);
     this.sessions = new SessionManager(client);
-    this.events = new EventStream(client);
+    this.events = new EventStream(client, fetcher);
     this.instances = new InstanceManager(client);
     this.permissions = new PermissionHandler(client);
     this.questions = new QuestionHandler(client);
@@ -127,10 +131,11 @@ export class OpenCodeAdapter {
     directory?: string;
     experimental_workspaceID?: string;
   }): OpenCodeAdapter {
-    const { client } = createClient(options);
+    const { client, fetcher } = createClient(options);
     return new OpenCodeAdapter(
       client,
-      `${options?.baseUrl ?? "default"}\0${options?.directory ?? "default"}`
+      `${options?.baseUrl ?? "default"}\0${options?.directory ?? "default"}`,
+      fetcher
     );
   }
 

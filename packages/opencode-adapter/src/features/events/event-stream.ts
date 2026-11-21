@@ -11,6 +11,7 @@ export interface EventStreamHandle {
 interface DirSubscription {
   abort: AbortController;
   onStatus?: (status: EventStreamStatus) => void;
+  ready: Promise<void>;
   recentEventIds: Set<string>;
   recentEventOrder: string[];
 }
@@ -30,11 +31,13 @@ interface ReconnectResult {
 
 export class EventStream {
   readonly client: OpencodeClient;
+  readonly #fetch: typeof fetch;
   #running = false;
   readonly #dirSubscriptions = new Map<string, DirSubscription>();
 
-  constructor(client: OpencodeClient) {
+  constructor(client: OpencodeClient, fetcher = globalThis.fetch) {
     this.client = client;
+    this.#fetch = fetcher;
   }
 
   async subscribe(
@@ -45,14 +48,20 @@ export class EventStream {
 
     const key = options?.directory ?? "__default__";
 
-    if (this.#dirSubscriptions.has(key)) {
+    const existing = this.#dirSubscriptions.get(key);
+    if (existing) {
+      await existing.ready;
       return { stop: () => undefined };
     }
 
     const abort = new AbortController();
+    const connection = Promise.withResolvers<void>();
+    const ready = Promise.withResolvers<void>();
+    ready.promise.catch(() => undefined);
     const sub: DirSubscription = {
       abort,
       onStatus: options?.onStatus,
+      ready: ready.promise,
       recentEventIds: new Set(),
       recentEventOrder: [],
     };
@@ -60,25 +69,32 @@ export class EventStream {
     // Claim before awaiting so concurrent subscribers cannot open duplicate pumps.
     this.#dirSubscriptions.set(key, sub);
 
-    let initial: Awaited<ReturnType<OpencodeClient["event"]["subscribe"]>>;
+    const waitSignal = AbortSignal.any([
+      abort.signal,
+      AbortSignal.timeout(STREAM_CONNECT_TIMEOUT_MS),
+    ]);
     try {
-      initial = await this.client.event.subscribe({
-        directory: options?.directory,
-      });
+      const initial = await this.#open(
+        options?.directory,
+        abort,
+        () => {
+          this.#notifyStatus(sub, "connected");
+          connection.resolve();
+        },
+        connection.reject
+      );
+      this.#pump(sub, key, initial, onEvent, abort, options?.directory);
+      const connected = await raceAbort(connection.promise, waitSignal);
+      if (connected === ABORTED) {
+        throw waitSignal.reason;
+      }
+      ready.resolve();
     } catch (error) {
+      abort.abort();
+      ready.reject(error);
       this.#release(key, sub);
       throw error;
     }
-
-    this.#pump(
-      sub,
-      key,
-      initial.stream as AsyncIterable<OCEvent>,
-      onEvent,
-      abort,
-      options?.directory
-    );
-    this.#notifyStatus(sub, "connected");
 
     return {
       stop: () => {
@@ -108,7 +124,12 @@ export class EventStream {
 
       attempts = delivered.count > 0 ? 0 : attempts + 1;
       this.#notifyStatus(sub, "reconnecting");
-      const reopened = await this.#reopenWithRetry(directory, abort, attempts);
+      const reopened = await this.#reopenWithRetry(
+        sub,
+        directory,
+        abort,
+        attempts
+      );
       attempts = reopened.attempts;
       if (!reopened.stream) {
         if (!reopened.stopped) {
@@ -119,7 +140,6 @@ export class EventStream {
         return;
       }
       stream = reopened.stream;
-      this.#notifyStatus(sub, "connected");
     }
 
     this.#release(key, sub);
@@ -146,6 +166,7 @@ export class EventStream {
   }
 
   async #reopenWithRetry(
+    sub: DirSubscription,
     directory: string | undefined,
     abort: AbortController,
     initialAttempts: number
@@ -157,7 +178,7 @@ export class EventStream {
         return { attempts, stopped: true, stream: null };
       }
 
-      const stream = await this.#reopen(directory, abort);
+      const stream = await this.#reopen(sub, directory, abort);
       if (stream) {
         return { attempts, stopped: false, stream };
       }
@@ -237,12 +258,14 @@ export class EventStream {
   }
 
   async #reopen(
+    sub: DirSubscription,
     directory: string | undefined,
     abort: AbortController
   ): Promise<AsyncIterable<OCEvent> | null> {
     try {
-      const reopened = await this.client.event.subscribe({ directory });
-      return reopened.stream as AsyncIterable<OCEvent>;
+      return await this.#open(directory, abort, () =>
+        this.#notifyStatus(sub, "connected")
+      );
     } catch (error) {
       if (!this.#running || abort.signal.aborted) {
         return null;
@@ -250,6 +273,48 @@ export class EventStream {
       console.error("[oc-adapter] event resubscribe failed:", error);
       return null;
     }
+  }
+
+  async #open(
+    directory: string | undefined,
+    abort: AbortController,
+    onConnected: () => void,
+    onError?: (error: unknown) => void
+  ): Promise<AsyncIterable<OCEvent>> {
+    const fetcher: typeof fetch = Object.assign(
+      async (input: string | URL | Request, init?: BunFetchRequestInit) => {
+        const connect = new AbortController();
+        const deadline = setTimeout(
+          () => connect.abort(),
+          STREAM_CONNECT_TIMEOUT_MS
+        );
+        try {
+          const fetchOptions = {
+            ...init,
+            signal: AbortSignal.any([abort.signal, connect.signal]),
+            timeout: false,
+          };
+          const response = await this.#fetch(input, fetchOptions);
+          if (response.ok && response.body && !abort.signal.aborted) {
+            onConnected();
+          }
+          return response;
+        } finally {
+          clearTimeout(deadline);
+        }
+      },
+      { preconnect: this.#fetch.preconnect }
+    );
+    const { stream } = await this.client.event.subscribe(
+      { directory },
+      {
+        fetch: fetcher,
+        onSseError: onError,
+        signal: abort.signal,
+        sseMaxRetryAttempts: 1,
+      }
+    );
+    return stream as AsyncIterable<OCEvent>;
   }
 
   // Remove only the current owner; stale pumps must not release a replacement.
@@ -334,6 +399,7 @@ function raceAbort<T>(
 
 const STREAM_RECONNECT_BASE_MS = 250;
 const STREAM_RECONNECT_MAX_MS = 10_000;
+const STREAM_CONNECT_TIMEOUT_MS = 10_000;
 
 const MAX_STREAM_RECONNECTS = 10;
 
