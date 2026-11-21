@@ -392,7 +392,14 @@ export function AppHeader() {
                   )}
                 </button>
                 {notifOpen && (
-                  <NotificationPane onClose={() => setNotifOpen(false)} />
+                  <NotificationPane
+                    onClose={() => setNotifOpen(false)}
+                    onOpenSettings={() => {
+                      setNotifOpen(false);
+                      setSettingsTab("notifications");
+                      setSettingsOpen(true);
+                    }}
+                  />
                 )}
               </div>
               <SettingsMenu

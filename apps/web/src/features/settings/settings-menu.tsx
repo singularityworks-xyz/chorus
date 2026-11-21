@@ -2,6 +2,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Tabs } from "@base-ui/react/tabs";
 import type { BoardViewMode } from "@chorus/contracts";
 import {
+  BellIcon,
   BotIcon,
   CheckIcon,
   LaptopIcon,
@@ -23,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { DeviceAccessPanel } from "@/features/auth/device-access-panel";
+import { PushSettings } from "@/features/notifications/push-settings";
 import { ProviderSettingsPanel } from "@/features/settings/provider-settings/provider-settings-panel";
 import { useProviderSettings } from "@/features/settings/provider-settings/use-provider-settings";
 import { isWorkspaceSessionLive } from "@/features/workspace/session-status";
@@ -359,6 +361,8 @@ export function SettingsMenu({
         onBoardViewModeChange={setBoardViewMode}
       />
     );
+  } else if (settingsTab === "notifications") {
+    settingsContent = <PushSettings />;
   } else {
     settingsContent = <DeviceAccessPanel />;
   }
@@ -415,14 +419,19 @@ export function SettingsMenu({
                 value="providers"
               />
               <SettingsTabButton
+                icon={PanelsTopLeftIcon}
+                label="Workspace"
+                value="workspace"
+              />
+              <SettingsTabButton
                 icon={MicIcon}
                 label="Voice & Speech"
                 value="voice"
               />
               <SettingsTabButton
-                icon={PanelsTopLeftIcon}
-                label="Workspace"
-                value="workspace"
+                icon={BellIcon}
+                label="Notifications"
+                value="notifications"
               />
               <SettingsTabButton
                 icon={LaptopIcon}

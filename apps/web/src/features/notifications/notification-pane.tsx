@@ -1,7 +1,6 @@
 import type { WorkspaceBoard } from "@chorus/contracts";
-import { XIcon } from "lucide-react";
+import { Settings2Icon, XIcon } from "lucide-react";
 import Link from "next/link";
-import { PushSettings } from "@/features/notifications/push-settings";
 import { useWorkspace } from "@/features/workspace/workspace-context";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +46,13 @@ export function getPendingNotifications(
     )
   );
 }
-export function NotificationPane({ onClose }: { onClose: () => void }) {
+export function NotificationPane({
+  onClose,
+  onOpenSettings,
+}: {
+  onClose: () => void;
+  onOpenSettings: () => void;
+}) {
   const { boards } = useWorkspace();
   const notifications = getPendingNotifications(boards);
 
@@ -65,6 +70,15 @@ export function NotificationPane({ onClose }: { onClose: () => void }) {
           Pending approvals
         </span>
         <button
+          aria-label="Open notification settings"
+          className="flex h-7 items-center gap-1.5 rounded-xs px-2 text-[0.62rem] text-white/48 transition-colors hover:bg-white/[0.06] hover:text-white/82"
+          onClick={onOpenSettings}
+          type="button"
+        >
+          <Settings2Icon aria-hidden="true" className="size-3" />
+          Alerts
+        </button>
+        <button
           aria-label="Close notifications"
           className="flex size-6 items-center justify-center rounded-xs text-white/30 transition-colors hover:bg-white/6 hover:text-white/60"
           onClick={onClose}
@@ -73,8 +87,6 @@ export function NotificationPane({ onClose }: { onClose: () => void }) {
           <XIcon className="size-3.5" />
         </button>
       </div>
-
-      <PushSettings />
 
       <div className="max-h-[min(360px,calc(100dvh-12rem))] overflow-y-auto">
         {notifications.length === 0 ? (
