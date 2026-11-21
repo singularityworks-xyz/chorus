@@ -4,13 +4,14 @@ import type { ChangedFile } from "../types";
 import { TaskCardDiffSection } from "./diff-summary";
 
 export function getTaskResultContent(task: Task): string | undefined {
-  const steps = task.run?.steps ?? [];
+  const start = task.run?.executionStartStepIndex;
+  const steps = task.run?.steps.slice(start ?? 0) ?? [];
   const latestIndex = steps.findLastIndex(
     (step) => isAgentResponseStep(step) && !!step.content?.trim()
   );
 
   if (latestIndex === -1) {
-    return task.summary?.trim() || undefined;
+    return start === undefined ? task.summary?.trim() || undefined : undefined;
   }
 
   const parts: string[] = [];
@@ -24,7 +25,11 @@ export function getTaskResultContent(task: Task): string | undefined {
     }
   }
   const output = parts.join("\n\n");
-  if (task.reviewApproved && output === task.plan?.trim()) {
+  if (
+    start === undefined &&
+    task.reviewApproved &&
+    output === task.plan?.trim()
+  ) {
     return task.summary?.trim() || undefined;
   }
   return output;

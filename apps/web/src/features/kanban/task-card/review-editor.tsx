@@ -2,11 +2,12 @@
 
 import type { Task } from "@chorus/contracts";
 import { AgentMarkdown } from "../agent-output/agent-markdown";
+import { TaskPlanDialog } from "./plan-dialog";
 
 interface TaskCardReviewEditorProps {
   editedPlan: string;
   isManualReview: boolean;
-  onExpandPlan(): void;
+  onPlanChange(plan: string): void;
   onQuestionChange(index: number, value: string): void;
   questionAnswers: string[];
   task: Task;
@@ -15,7 +16,7 @@ interface TaskCardReviewEditorProps {
 export function TaskCardReviewEditor({
   editedPlan,
   isManualReview,
-  onExpandPlan,
+  onPlanChange,
   onQuestionChange,
   questionAnswers,
   task,
@@ -29,13 +30,7 @@ export function TaskCardReviewEditor({
       <section aria-label="Plan" className="min-w-0 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-semibold text-amber-200 text-xs">Plan</h3>
-          <button
-            className="min-h-8 rounded-xs border border-white/10 bg-white/5 px-2 font-medium text-white/78 text-xs transition-colors hover:bg-white/10 focus-visible:outline-amber-200"
-            onClick={onExpandPlan}
-            type="button"
-          >
-            Edit plan
-          </button>
+          <TaskPlanDialog onChange={onPlanChange} plan={editedPlan} />
         </div>
         {editedPlan.trim() ? (
           <AgentMarkdown className="text-white/78" content={editedPlan} />

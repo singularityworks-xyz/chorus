@@ -3,6 +3,7 @@
 import type { Task } from "@chorus/contracts";
 import { useEffect, useState } from "react";
 import { shouldShowReviewActions } from "../utils/task-approval-state";
+import { getTaskReviewPlan } from "./review-plan";
 
 interface UseTaskCardReviewOptions {
   onApprove(
@@ -23,15 +24,20 @@ export function useTaskCardReview({
   showApprovalControls,
   task,
 }: UseTaskCardReviewOptions) {
-  const [editedPlan, setEditedPlan] = useState(task.plan ?? "");
+  const isManualReview = Boolean(
+    showApprovalControls &&
+      task.outcome === "awaiting_review" &&
+      task.reviewApproved !== true
+  );
+  const plan = isManualReview ? getTaskReviewPlan(task) : (task.plan ?? "");
+  const [editedPlan, setEditedPlan] = useState(plan);
   const [questionAnswers, setQuestionAnswers] = useState<string[]>(
     task.questionAnswers ?? task.questions?.map(() => "") ?? []
   );
-  const [showPlanPopup, setShowPlanPopup] = useState(false);
 
   useEffect(() => {
-    setEditedPlan(task.plan ?? "");
-  }, [task.plan]);
+    setEditedPlan(plan);
+  }, [plan]);
 
   useEffect(() => {
     setQuestionAnswers(
@@ -39,24 +45,6 @@ export function useTaskCardReview({
     );
   }, [task.questionAnswers, task.questions]);
 
-  useEffect(() => {
-    if (!showPlanPopup) {
-      return;
-    }
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setShowPlanPopup(false);
-      }
-    }
-    document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [showPlanPopup]);
-
-  const isManualReview = Boolean(
-    showApprovalControls &&
-      task.outcome === "awaiting_review" &&
-      task.reviewApproved !== true
-  );
   const showReviewActions = Boolean(
     showApprovalControls && shouldShowReviewActions(task)
   );
@@ -86,8 +74,6 @@ export function useTaskCardReview({
     isManualReview,
     questionAnswers,
     setEditedPlan,
-    setShowPlanPopup,
-    showPlanPopup,
     showReviewActions,
   };
 }

@@ -120,4 +120,72 @@ describe("TaskCard", () => {
     expect(markup).not.toContain('aria-label="Result"');
     expect(markup).not.toContain("Reasoning belongs in the log.");
   });
+
+  test("cleans an old generated plan without altering an edited plan", () => {
+    const legacyPlan = [
+      "Reasoning belongs in the log.",
+      "### Updated board\n\n- **Live updates** work.",
+      "Awaiting approval",
+    ].join("\n\n");
+    const reviewTask: Task = { ...task, outcome: "awaiting_review", run };
+    const legacy = renderTaskCard(
+      { ...reviewTask, plan: legacyPlan },
+      "approve"
+    );
+    const edited = renderTaskCard(
+      { ...reviewTask, plan: "1. **Verify** my edits." },
+      "approve"
+    );
+
+    expect(legacy).toContain("<strong>Live updates</strong>");
+    expect(legacy).not.toContain("Reasoning belongs in the log.");
+    expect(legacy).not.toContain("Awaiting approval");
+    expect(edited).toContain("<strong>Verify</strong> my edits.");
+    expect(edited).not.toContain("Live updates");
+  });
+
+  test("uses the execution boundary to separate a draft and a result", () => {
+    const approved = {
+      ...task,
+      plan: "Edited and approved draft",
+      reviewApproved: true,
+      summary: "Older task summary",
+    };
+    const onlyPlan = renderTaskCard(
+      {
+        ...approved,
+        outcome: "aborted",
+        run: { ...run, executionStartStepIndex: steps.length },
+      },
+      "done"
+    );
+    const withResult = renderTaskCard(
+      {
+        ...approved,
+        outcome: "succeeded",
+        run: {
+          ...run,
+          executionStartStepIndex: steps.length,
+          steps: [
+            ...steps,
+            {
+              content: "Implemented the **approved changes**.",
+              id: "execution-response",
+              kind: "response",
+              status: "done",
+              summary: "Implemented the changes",
+            },
+          ],
+        },
+      },
+      "done"
+    );
+
+    expect(onlyPlan).not.toContain('aria-label="Result"');
+    expect(onlyPlan).not.toContain("Updated board");
+    expect(withResult).toContain(
+      "Implemented the <strong>approved changes</strong>."
+    );
+    expect(withResult).not.toContain("Updated board");
+  });
 });

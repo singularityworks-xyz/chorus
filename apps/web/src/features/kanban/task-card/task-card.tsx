@@ -12,7 +12,6 @@ import {
   hasPendingQuestion,
 } from "../utils/task-approval-state";
 import { getTaskDiffSummary } from "./diff-summary";
-import { TaskPlanDialog } from "./plan-dialog";
 import { TaskCardReviewActions, TaskCardReviewStatus } from "./review-actions";
 import { TaskCardReviewEditor } from "./review-editor";
 import { TaskCardFooter, TaskCardQueueControls } from "./task-actions";
@@ -69,8 +68,6 @@ export function TaskCard({
     isManualReview,
     questionAnswers,
     setEditedPlan,
-    setShowPlanPopup,
-    showPlanPopup,
     showReviewActions,
   } = useTaskCardReview({
     onApprove,
@@ -96,14 +93,13 @@ export function TaskCard({
   const content = (
     <div
       className={cn(
-        "group flex flex-col gap-3 rounded-sm border border-border/50 bg-card p-3.5 shadow-sm",
-        "transition-all duration-200 hover:border-border hover:shadow-md",
-        "dark:border-white/8 dark:bg-white/2.5"
+        "group flex flex-col gap-3 rounded-sm border border-white/10 bg-white/4 p-3.5 shadow-sm",
+        "transition-colors duration-150 hover:border-white/18"
       )}
     >
       <span
         className={cn(
-          "font-medium text-[0.85rem] text-foreground leading-snug dark:text-white/85",
+          "font-medium text-[0.85rem] text-white/90 leading-snug",
           showDone && "line-through decoration-2 decoration-white/30"
         )}
       >
@@ -113,7 +109,7 @@ export function TaskCard({
       <TaskCardReviewEditor
         editedPlan={editedPlan}
         isManualReview={isManualReview ?? false}
-        onExpandPlan={() => setShowPlanPopup(true)}
+        onPlanChange={setEditedPlan}
         onQuestionChange={handleQuestionChange}
         questionAnswers={questionAnswers}
         task={task}
@@ -187,12 +183,6 @@ export function TaskCard({
   return (
     <KanbanItem data-task-id={task.id} disabled={!draggable} value={task.id}>
       {contentNode}
-      <TaskPlanDialog
-        onChange={setEditedPlan}
-        onClose={() => setShowPlanPopup(false)}
-        open={showPlanPopup}
-        plan={editedPlan}
-      />
     </KanbanItem>
   );
 }
