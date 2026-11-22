@@ -12,6 +12,10 @@ import { createProviderRoutes } from "./providers";
 
 function makeProjectService() {
   return {
+    configureCustomProvider: mock(async () => ({
+      kind: "configured" as const,
+      payload: { configured: true as const, providerIDs: ["example"] },
+    })),
     configureProvider: mock(async () => true),
     configureProviderApiKey: mock(async () => ({
       kind: "configured" as const,
@@ -145,6 +149,7 @@ function makeProjectService() {
   } satisfies Pick<ProjectService, "listProjects" | "openFolder"> &
     Pick<
       ProviderService,
+      | "configureCustomProvider"
       | "configureProvider"
       | "configureProviderApiKey"
       | "launchAuthLogin"

@@ -1,19 +1,18 @@
-import {
-  type OpencodeConfigureProviderApiKeyInput,
-  type OpencodeCredentialSummary,
-  type OpencodeProviderStatus,
-  opencodeAuthLoginResponseSchema,
-  opencodeModelsDialogResponseSchema,
+import type {
+  OpencodeConfigureCustomProviderInput,
+  OpencodeConfigureProviderApiKeyInput,
+  OpencodeCredentialSummary,
+  OpencodeProviderStatus,
 } from "@chorus/contracts";
 import { useEffect, useState } from "react";
 import { providerCatalogInvalidator } from "../provider-catalog-invalidator";
 import {
+  configureOpenCodeCustomProvider,
   configureOpenCodeProvider,
   configureOpenCodeProviderApiKey,
   fetchConfiguredProviders,
   fetchProviderStatus,
   fetchStoredCredentials,
-  postOpenCodeAction,
   providerSettingsLoadErrorMessage,
 } from "../settings-client";
 
@@ -138,47 +137,13 @@ export function useProviderSettings(isSessionLive: boolean) {
         throw error;
       }
     },
-    async openOpencodeAuthLogin() {
-      let response: ReturnType<typeof opencodeAuthLoginResponseSchema.parse>;
-      try {
-        response = opencodeAuthLoginResponseSchema.parse(
-          await postOpenCodeAction("/api/opencode/auth-login")
-        );
-      } catch (error) {
-        setSettingsError(
-          "Could not start provider authentication on this host."
-        );
-        throw error;
+    async configureCustomProvider(input: OpencodeConfigureCustomProviderInput) {
+      const result = await configureOpenCodeCustomProvider(input);
+      if (result.kind === "error") {
+        return result.message;
       }
-      if (!response.launched) {
-        setSettingsError(
-          "This host could not open provider authentication. Enable a stored credential or use OpenCode on the host."
-        );
-        return;
-      }
-      setSettingsError(null);
-      setAuthLoginNotice(
-        "Auth login completed. If no provider appears yet, enable one of the stored global credentials below for Chorus."
-      );
-      refreshProviderStatus();
-    },
-    async openOpencodeModels() {
-      let response: ReturnType<typeof opencodeModelsDialogResponseSchema.parse>;
-      try {
-        response = opencodeModelsDialogResponseSchema.parse(
-          await postOpenCodeAction("/api/opencode/models")
-        );
-      } catch (error) {
-        setSettingsError("Could not open the host model selector.");
-        throw error;
-      }
-      if (!response.opened) {
-        setSettingsError(
-          "The host model selector is unavailable. Choose an available model from Settings instead."
-        );
-        return;
-      }
-      setSettingsError(null);
+      onProviderConfigured(input.providerID, result.providerIDs);
+      return null;
     },
     storedCredentials,
   };

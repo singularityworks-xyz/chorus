@@ -1,4 +1,5 @@
 import {
+  type OpencodeConfigureCustomProviderInput,
   type OpencodeConfigureProviderApiKeyInput,
   opencodeConfiguredProviderCatalogSchema,
   opencodeConfigureProviderResponseSchema,
@@ -87,12 +88,36 @@ export async function configureOpenCodeProvider(providerID: string) {
   return opencodeConfigureProviderResponseSchema.parse(await response.json());
 }
 
-export async function configureOpenCodeProviderApiKey(
+export function configureOpenCodeProviderApiKey(
   input: OpencodeConfigureProviderApiKeyInput
+) {
+  return configureLocalProvider(
+    "/api/opencode/configure-provider-api-key",
+    input,
+    apiKeySetupErrorMessage
+  );
+}
+
+export function configureOpenCodeCustomProvider(
+  input: OpencodeConfigureCustomProviderInput
+) {
+  return configureLocalProvider(
+    "/api/opencode/configure-custom-provider",
+    input,
+    customProviderErrorMessage
+  );
+}
+
+async function configureLocalProvider(
+  path: string,
+  input:
+    | OpencodeConfigureProviderApiKeyInput
+    | OpencodeConfigureCustomProviderInput,
+  errorMessage: (code?: unknown) => string
 ) {
   try {
     const response = await postLocalProviderAction(
-      "/api/opencode/configure-provider-api-key",
+      path,
       input,
       AbortSignal.timeout(30_000)
     );
@@ -102,7 +127,7 @@ export async function configureOpenCodeProviderApiKey(
         payload && typeof payload === "object" && "code" in payload
           ? payload.code
           : undefined;
-      return { kind: "error", message: apiKeySetupErrorMessage(code) } as const;
+      return { kind: "error", message: errorMessage(code) } as const;
     }
     const parsed = opencodeConfigureProviderResponseSchema.safeParse(payload);
     if (parsed.success && parsed.data.configured) {
@@ -112,9 +137,9 @@ export async function configureOpenCodeProviderApiKey(
       } as const;
     }
   } catch {
-    return { kind: "error", message: apiKeySetupErrorMessage() } as const;
+    return { kind: "error", message: errorMessage() } as const;
   }
-  return { kind: "error", message: apiKeySetupErrorMessage() } as const;
+  return { kind: "error", message: errorMessage() } as const;
 }
 
 function apiKeySetupErrorMessage(code?: unknown): string {
@@ -169,22 +194,20 @@ export function postLocalProviderAction(
   });
 }
 
-export async function postOpenCodeAction(path: string): Promise<unknown> {
-  const response = await fetch(path, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({}),
-    signal: settingsRequestSignal(),
-  });
-
-  if (!response.ok) {
-    throw new Error(`Failed to post ${path}`);
+function customProviderErrorMessage(code?: unknown): string {
+  switch (code) {
+    case "custom_provider_id_in_use":
+      return "That provider ID is already in use. Choose a different ID for this endpoint.";
+    case "custom_provider_validation_unavailable":
+      return "Could not verify the key at the endpoint's /models URL. Check the base URL and try again.";
+    case "local_provider_request_required":
+      return "Open Chorus on the host to configure custom endpoints.";
+    case "provider_api_key_invalid":
+    case "provider_auth_in_progress":
+      return apiKeySetupErrorMessage(code);
+    default:
+      return "Could not save the custom endpoint. Try again.";
   }
-
-  const payload: unknown = await response.json();
-  return payload;
 }
 
 export async function fetchGlobalModelCatalog(

@@ -1,17 +1,14 @@
 import {
   isLocalHttpOrigin,
+  type OpencodeConfigureCustomProviderInput,
   type OpencodeConfigureProviderApiKeyInput,
   type OpencodeCredentialSummary,
   type OpencodeProviderStatus,
 } from "@chorus/contracts";
-import {
-  CheckCircle2Icon,
-  CpuIcon,
-  PlugZapIcon,
-  SearchIcon,
-} from "lucide-react";
+import { CheckCircle2Icon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 import { GlobalModelSettings } from "@/features/settings/global-model-settings";
+import { CustomProviderAction } from "./custom-provider-form";
 import {
   ConfigureProviderApiKey,
   SavedProviderApiKey,
@@ -34,9 +31,8 @@ export function ProviderSettingsPanel({
   storedCredentials,
   onConfigureApiKey,
   onConfigureCredentialProvider,
+  onConfigureCustomProvider,
   onProviderConfigured,
-  onOpenOpencodeAuthLogin,
-  onOpenOpencodeModels,
   onRefreshProviderStatus,
 }: {
   authLoginNotice: string | null;
@@ -48,9 +44,10 @@ export function ProviderSettingsPanel({
     input: OpencodeConfigureProviderApiKeyInput
   ) => Promise<string | null>;
   onConfigureCredentialProvider: (providerID: string) => Promise<void>;
+  onConfigureCustomProvider: (
+    input: OpencodeConfigureCustomProviderInput
+  ) => Promise<string | null>;
   onProviderConfigured: (providerID: string, providerIDs: string[]) => void;
-  onOpenOpencodeAuthLogin: () => Promise<void>;
-  onOpenOpencodeModels: () => Promise<void>;
   onRefreshProviderStatus: () => void;
   providerStatus: OpencodeProviderStatus[];
   settingsError: string | null;
@@ -196,44 +193,10 @@ export function ProviderSettingsPanel({
           Actions
         </div>
         <div className="mt-1 flex flex-col gap-1">
-          <SettingsActionItem
-            onClick={() => {
-              onOpenOpencodeModels().catch((error) => {
-                console.error("Failed to open OpenCode models", error);
-              });
-            }}
-          >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center border border-white/8 bg-white/[0.03] text-white/62">
-              <CpuIcon className="size-3.5" />
-            </span>
-            <div className="flex min-w-0 flex-col">
-              <span className="text-[11px] uppercase tracking-[0.08em]">
-                Open model selector
-              </span>
-              <span className="truncate text-[10px] text-white/40">
-                Configure models for every board
-              </span>
-            </div>
-          </SettingsActionItem>
-          <SettingsActionItem
-            onClick={() => {
-              onOpenOpencodeAuthLogin().catch((error) => {
-                console.error("Failed to launch auth login", error);
-              });
-            }}
-          >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center border border-white/8 bg-white/[0.03] text-white/62">
-              <PlugZapIcon className="size-3.5" />
-            </span>
-            <div className="flex min-w-0 flex-col">
-              <span className="text-[11px] uppercase tracking-[0.08em]">
-                Launch auth login
-              </span>
-              <span className="truncate text-[10px] text-white/40">
-                Authenticate a provider for every board
-              </span>
-            </div>
-          </SettingsActionItem>
+          <CustomProviderAction
+            canManageCredentials={canManageCredentials}
+            onConfigure={onConfigureCustomProvider}
+          />
           <SettingsActionItem onClick={onRefreshProviderStatus}>
             <span className="flex h-8 w-8 shrink-0 items-center justify-center border border-white/8 bg-white/[0.03] text-white/62">
               <CheckCircle2Icon className="size-3.5" />

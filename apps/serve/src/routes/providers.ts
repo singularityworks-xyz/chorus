@@ -1,4 +1,5 @@
 import {
+  opencodeConfigureCustomProviderInputSchema,
   opencodeConfigureProviderApiKeyInputSchema,
   opencodeProviderApiKeyRequestSchema,
 } from "@chorus/contracts";
@@ -18,6 +19,7 @@ const logger = createLogger(
 export function createProviderRoutes(
   providerService: Pick<
     ProviderService,
+    | "configureCustomProvider"
     | "configureProviderApiKey"
     | "configureProvider"
     | "launchAuthLogin"
@@ -58,6 +60,44 @@ export function createProviderRoutes(
       logger.debug("route:configured-providers");
       return providerService.listConfiguredProviders();
     })
+    .post(
+      "/opencode/configure-custom-provider",
+      async ({ request, server, set }) => {
+        set.headers["cache-control"] = "no-store";
+        const input = await parseLocalProviderJson(
+          request,
+          server,
+          opencodeConfigureCustomProviderInputSchema
+        );
+        if (input instanceof Response) {
+          return input;
+        }
+        try {
+          const result = await providerService.configureCustomProvider(input);
+          switch (result.kind) {
+            case "configured":
+              return result.payload;
+            case "conflict":
+              return status(409, { code: "custom_provider_id_in_use" });
+            case "invalid":
+              return status(422, { code: "provider_api_key_invalid" });
+            case "unavailable":
+              return status(503, {
+                code: "custom_provider_validation_unavailable",
+              });
+            case "busy":
+              return status(409, { code: "provider_auth_in_progress" });
+            case "save_failed":
+              return status(502, { code: "custom_provider_save_failed" });
+            default:
+              return result satisfies never;
+          }
+        } catch {
+          return status(502, { code: "custom_provider_save_failed" });
+        }
+      },
+      { parse: "none" }
+    )
     .post(
       "/opencode/provider-api-key",
       async ({ request, server, set }) => {

@@ -1,4 +1,5 @@
 import type {
+  OpencodeConfigureCustomProviderInput,
   OpencodeConfiguredProviderCatalog,
   OpencodeConfigureProviderApiKeyInput,
   OpencodeConfigureProviderInput,
@@ -14,6 +15,7 @@ import type { ProjectEngineContext } from "../engine-context";
 import {
   apiKeyValidationMayUseModel,
   hasApiKeyVerifier,
+  validateCustomProviderApiKey,
   validateProviderApiKey,
 } from "./api-key-validator";
 import { ProviderOauthFlow } from "./oauth";
@@ -24,6 +26,14 @@ const logger = createLogger(
   },
   "SERVE:PROVIDERS"
 );
+
+const OPENAI_COMPATIBLE_PROVIDER = "@ai-sdk/openai-compatible";
+const TRAILING_SLASHES = /\/+$/;
+type GlobalProviderConfig = NonNullable<
+  Awaited<
+    ReturnType<ProjectEngineContext["globalAdapter"]["config"]["getGlobal"]>
+  >["provider"]
+>[string];
 
 export interface ProviderServiceOptions {
   authLoginLauncher?: AuthLoginLauncher;
@@ -148,6 +158,23 @@ export class ProviderService {
     });
   }
 
+  async configureCustomProvider(input: OpencodeConfigureCustomProviderInput) {
+    if (this.oauth.inProgress) {
+      return { kind: "busy" } as const;
+    }
+    if (input.apiKey) {
+      const validation = await validateCustomProviderApiKey(
+        input.baseURL,
+        input.apiKey
+      );
+      if (validation !== "valid") {
+        return { kind: validation };
+      }
+    }
+
+    return this.#queueProviderWrite(() => this.#writeCustomProvider(input));
+  }
+
   async reloadInstance(directory: string): Promise<boolean> {
     await this.#validateDirectory(directory);
     logger.info("instance-reload:start", { directory });
@@ -175,6 +202,87 @@ export class ProviderService {
     const result = this.#providerWrites.then(write);
     this.#providerWrites = result.catch(() => undefined);
     return result;
+  }
+
+  async #writeCustomProvider(input: OpencodeConfigureCustomProviderInput) {
+    if (this.oauth.inProgress) {
+      return { kind: "busy" } as const;
+    }
+    const { apiKey, baseURL, models, name, providerID } = input;
+    const { config, providers } = this.#globalAdapter;
+    const [current, catalog, { credentials }] = await Promise.all([
+      config.getGlobal(),
+      providers.listProviders(),
+      this.#credentialStore.listCredentials(),
+    ]);
+    const existing = current.provider?.[providerID];
+    const sameConfiguration = matchesCustomProviderConfiguration(
+      existing,
+      input
+    );
+    if (
+      hasApiKeyVerifier(providerID) ||
+      (existing && !sameConfiguration) ||
+      (!existing &&
+        (current.disabled_providers?.includes(providerID) ||
+          catalog.providers.some(({ id }) => id === providerID)))
+    ) {
+      return { kind: "conflict" } as const;
+    }
+
+    const credential = credentials.find(({ id }) => id === providerID);
+    if (
+      credential &&
+      (credential.type !== "api" || !(sameConfiguration || apiKey))
+    ) {
+      return { kind: "conflict" } as const;
+    }
+
+    if (apiKey && !(await providers.setApiAuth({ key: apiKey, providerID }))) {
+      return { kind: "save_failed" } as const;
+    }
+    const updated = await config.updateGlobal({
+      ...(sameConfiguration
+        ? {}
+        : {
+            provider: {
+              [providerID]: {
+                models: Object.fromEntries(
+                  models.map(({ id, name: modelName }) => [
+                    id,
+                    { name: modelName },
+                  ])
+                ),
+                name,
+                npm: OPENAI_COMPATIBLE_PROVIDER,
+                options: { baseURL },
+              },
+            },
+          }),
+      ...(current.disabled_providers
+        ? {
+            disabled_providers: current.disabled_providers.filter(
+              (id) => id !== providerID
+            ),
+          }
+        : {}),
+      ...(current.enabled_providers
+        ? {
+            enabled_providers: [
+              ...new Set([...current.enabled_providers, providerID]),
+            ],
+          }
+        : {}),
+    });
+    return {
+      kind: "configured",
+      payload: {
+        configured: true,
+        providerIDs: Object.keys(updated.provider ?? {}).sort((left, right) =>
+          left.localeCompare(right)
+        ),
+      },
+    } as const;
   }
 
   async #configureProvider(
@@ -344,6 +452,29 @@ export class ProviderService {
   #adapterForDirectory(directory: string) {
     return this.#engine.adapterForDirectory(directory);
   }
+}
+
+function matchesCustomProviderConfiguration(
+  existing: GlobalProviderConfig | undefined,
+  input: OpencodeConfigureCustomProviderInput
+): boolean {
+  if (
+    existing?.npm !== OPENAI_COMPATIBLE_PROVIDER ||
+    existing.options?.baseURL?.replace(TRAILING_SLASHES, "") !==
+      input.baseURL ||
+    existing.name !== input.name ||
+    existing.api !== undefined ||
+    existing.options?.apiKey !== undefined
+  ) {
+    return false;
+  }
+
+  const existingModels = existing.models;
+  return (
+    existingModels !== undefined &&
+    Object.keys(existingModels).length === input.models.length &&
+    input.models.every(({ id, name }) => existingModels[id]?.name === name)
+  );
 }
 
 function withApiKeySetup(

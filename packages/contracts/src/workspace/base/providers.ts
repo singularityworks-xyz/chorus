@@ -61,14 +61,6 @@ export const opencodeConfigureProviderResponseSchema = z.object({
   providerIDs: z.array(z.string().min(1)),
 });
 
-export const opencodeModelsDialogResponseSchema = z.object({
-  opened: z.boolean(),
-});
-
-export const opencodeAuthLoginResponseSchema = z.object({
-  launched: z.boolean(),
-});
-
 export const opencodeProviderAuthPromptTextSchema = z.object({
   key: z.string().min(1),
   message: z.string().min(1),
@@ -156,6 +148,88 @@ export const opencodeConfigureProviderApiKeyInputSchema =
   opencodeProviderApiKeyRequestSchema.extend({
     key: z.string().trim().min(1).max(4096),
   });
+
+const customProviderIDPattern = /^[a-z0-9][a-z0-9_-]*$/;
+const customProviderURLSuffix = /[?#]/;
+const openCodeConfigVariable = /\{(?:env|file):/;
+const trailingSlashes = /\/+$/;
+
+const customProviderBaseURLSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((value) => {
+    if (!URL.canParse(value)) {
+      return false;
+    }
+    const url = new URL(value);
+    return (
+      !(
+        url.username ||
+        url.password ||
+        customProviderURLSuffix.test(url.href)
+      ) &&
+      (url.protocol === "https:" || isLocalHttpOrigin(url.origin))
+    );
+  }, "Enter an HTTPS base URL or a localhost HTTP URL without a query or fragment.")
+  .transform((value) => new URL(value).href.replace(trailingSlashes, ""));
+
+export const opencodeConfigureCustomProviderInputSchema = z
+  .object({
+    apiKey: opencodeConfigureProviderApiKeyInputSchema.shape.key.optional(),
+    baseURL: customProviderBaseURLSchema,
+    models: z
+      .array(
+        z.object({
+          id: z
+            .string()
+            .trim()
+            .min(1, "Enter a model ID.")
+            .max(256, "Enter a model ID of at most 256 characters.")
+            .refine(
+              (id) => !Object.hasOwn(Object.prototype, id),
+              "Enter a different model ID."
+            ),
+          name: z
+            .string()
+            .trim()
+            .min(1, "Enter a model name.")
+            .max(120, "Enter a model name of at most 120 characters."),
+        })
+      )
+      .min(1, "Add at least one model.")
+      .max(50, "Add at most 50 models.")
+      .refine(
+        (models) => new Set(models.map(({ id }) => id)).size === models.length,
+        "Each model must have a unique ID."
+      ),
+    name: z
+      .string()
+      .trim()
+      .min(1, "Enter a provider name.")
+      .max(120, "Enter a provider name of at most 120 characters."),
+    providerID: z
+      .string()
+      .trim()
+      .max(63)
+      .regex(
+        customProviderIDPattern,
+        "Use lowercase letters, numbers, hyphens or underscores for the provider ID. Start with a letter or number."
+      )
+      .refine(
+        (id) => !Object.hasOwn(Object.prototype, id),
+        "Enter a different provider ID."
+      ),
+  })
+  .refine(
+    ({ baseURL, models, name }) =>
+      ![
+        baseURL,
+        name,
+        ...models.flatMap((model) => [model.id, model.name]),
+      ].some((value) => openCodeConfigVariable.test(value)),
+    "Enter literal endpoint and model details without OpenCode environment or file substitutions."
+  );
 
 export const opencodeProviderApiKeyResponseSchema =
   opencodeProviderApiKeyRequestSchema.extend({
@@ -251,6 +325,10 @@ export type OpencodeConfigureProviderInput = z.infer<
 
 export type OpencodeConfigureProviderApiKeyInput = z.infer<
   typeof opencodeConfigureProviderApiKeyInputSchema
+>;
+
+export type OpencodeConfigureCustomProviderInput = z.infer<
+  typeof opencodeConfigureCustomProviderInputSchema
 >;
 
 export type OpencodeProviderOauthStartInput = z.infer<

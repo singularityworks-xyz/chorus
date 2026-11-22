@@ -153,7 +153,8 @@ async function runProbe(
   probe: ApiKeyProbe,
   key: string,
   request: RequestProbe,
-  invalidBody?: z.ZodType
+  invalidBody?: z.ZodType,
+  redirect: RequestInit["redirect"] = "error"
 ): Promise<ProbeResult> {
   const headers = getHeaders(probe.auth, key);
   try {
@@ -163,7 +164,7 @@ async function runProbe(
         ? { ...headers, "content-type": "application/json" }
         : headers,
       method: probe.body ? "POST" : "GET",
-      redirect: "error",
+      redirect,
       signal: AbortSignal.timeout(probeTimeoutMs),
     });
     return await inspectProbeResponse(response, probe, invalidBody);
@@ -172,7 +173,9 @@ async function runProbe(
   }
 }
 
-function validationFromProbe(result: ProbeResult): Validation {
+function validationFromProbe(
+  result: ProbeResult
+): Exclude<Validation, "unsupported"> {
   switch (result) {
     case "accepted":
       return "valid";
@@ -222,6 +225,25 @@ export function hasApiKeyVerifier(providerID: string): boolean {
 export function apiKeyValidationMayUseModel(providerID: string): boolean {
   const target = getApiKeyTarget(providerID);
   return target?.kind === "compare" && target.inference !== undefined;
+}
+
+const customModelList = z.object({
+  data: z.array(z.object({ id: z.string() })),
+});
+
+export async function validateCustomProviderApiKey(
+  baseURL: string,
+  key: string
+) {
+  return validationFromProbe(
+    await runProbe(
+      { auth: "bearer", response: customModelList, url: `${baseURL}/models` },
+      key,
+      fetch,
+      undefined,
+      "manual"
+    )
+  );
 }
 
 export async function validateProviderApiKey(
