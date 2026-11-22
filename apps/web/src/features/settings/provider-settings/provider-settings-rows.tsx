@@ -160,7 +160,7 @@ export function ProviderStatusRow({
         onClick={onToggle}
         type="button"
       >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center border border-white/8 bg-white/[0.03] text-white/70">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center text-white/70">
           <ProviderMark providerID={provider.id} providerName={provider.name} />
         </span>
         <div className="min-w-0 flex-1">
@@ -220,7 +220,7 @@ export function StoredCredentialRow({
       onClick={onEnable}
       type="button"
     >
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center border border-white/8 bg-white/[0.03] text-white/70">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center text-white/70">
         <ProviderMark providerID={credential.id} providerName={credential.id} />
       </span>
       <div className="min-w-0 flex-1">
