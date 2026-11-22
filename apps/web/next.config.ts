@@ -6,7 +6,11 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.resolve(import.meta.dirname, "../.."),
   reactCompiler: true,
   images: {
-    remotePatterns: [new URL("https://models.dev/logos/**")],
+    remotePatterns: [
+      new URL("https://models.dev/logos/**"),
+      new URL("https://cdn.simpleicons.org/**"),
+      new URL("https://unpkg.com/@lobehub/icons-static-svg@1.105.0/icons/**"),
+    ],
   },
   async headers() {
     return [

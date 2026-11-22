@@ -5,7 +5,22 @@ import type {
 import { ChevronDownIcon } from "lucide-react";
 import Image from "next/image";
 import { type ReactNode, useId, useState } from "react";
+import {
+  getProviderIconData,
+  hasDedicatedProviderIconData,
+} from "@/components/icons";
 import { cn } from "@/lib/utils";
+
+type ProviderLogoState = "brand" | "catalog" | "missing";
+
+const SIMPLE_ICON_SLUGS = new Map([["opencode", "opencode"]]);
+
+const SIMPLE_ICON_DARK_COLORS = new Map([["opencode", "ffffff"]]);
+
+const LOBEHUB_PROVIDER_ALIASES = new Map([["302ai", "ai302"]]);
+
+const LOBEHUB_ICONS_VERSION = "1.105.0";
+const SIMPLE_ICON_SOURCE_SLUG_REGEX = /\/icons\/([^/]+)\.svg$/;
 
 function ProviderMark({
   providerID,
@@ -16,11 +31,11 @@ function ProviderMark({
   providerID?: string;
   providerName?: string;
 }) {
-  const [logoFailed, setLogoFailed] = useState(false);
+  const [logoState, setLogoState] = useState<ProviderLogoState>("brand");
   const initials = (providerName?.trim() || providerID?.trim() || "?")
     .slice(0, 2)
     .toUpperCase();
-  if (!(providerID && !logoFailed)) {
+  if (!(providerID && logoState !== "missing")) {
     return (
       <span
         aria-hidden="true"
@@ -33,20 +48,95 @@ function ProviderMark({
       </span>
     );
   }
+  const simpleIconSlug = getSimpleIconSlug(providerID, providerName);
+  const src = getProviderLogoURL({
+    logoState,
+    providerID,
+    providerName,
+    simpleIconSlug,
+  });
   return (
     <Image
       alt=""
-      className={cn("size-5 object-contain", className)}
+      className={cn(
+        "size-5 object-contain",
+        logoState === "catalog" && "brightness-0 invert",
+        className
+      )}
       decoding="async"
       height={20}
       loading="lazy"
-      onError={() => setLogoFailed(true)}
+      onError={() =>
+        setLogoState((state) => (state === "brand" ? "catalog" : "missing"))
+      }
       referrerPolicy="no-referrer"
-      src={`https://models.dev/logos/${encodeURIComponent(providerID)}.svg`}
+      src={src}
       unoptimized
       width={20}
     />
   );
+}
+
+function getSimpleIconSlug(providerID: string, providerName?: string) {
+  const iconData = hasDedicatedProviderIconData(providerID, providerName)
+    ? getProviderIconData(providerID, providerName)
+    : null;
+  const sourceSlug = iconData?.source.match(SIMPLE_ICON_SOURCE_SLUG_REGEX)?.[1];
+  if (sourceSlug) {
+    return sourceSlug;
+  }
+
+  const normalizedID = normalizeProviderLogoSlug(providerID);
+  const normalizedIconName = iconData
+    ? normalizeProviderLogoSlug(iconData.name)
+    : "";
+  return (
+    SIMPLE_ICON_SLUGS.get(normalizedID) ??
+    SIMPLE_ICON_SLUGS.get(normalizedIconName)
+  );
+}
+
+function getProviderLogoURL({
+  logoState,
+  providerID,
+  providerName,
+  simpleIconSlug,
+}: {
+  logoState: Exclude<ProviderLogoState, "missing">;
+  providerID: string;
+  providerName?: string;
+  simpleIconSlug?: string;
+}) {
+  if (logoState === "catalog") {
+    return `https://models.dev/logos/${encodeURIComponent(providerID)}.svg`;
+  }
+
+  if (simpleIconSlug) {
+    const darkColor = SIMPLE_ICON_DARK_COLORS.get(simpleIconSlug);
+    return `https://cdn.simpleicons.org/${simpleIconSlug}${darkColor ? `/${darkColor}` : ""}`;
+  }
+
+  const iconSlug = getLobeHubIconSlug(providerID, providerName);
+  return `https://unpkg.com/@lobehub/icons-static-svg@${LOBEHUB_ICONS_VERSION}/icons/${iconSlug}-color.svg`;
+}
+
+function getLobeHubIconSlug(providerID: string, providerName?: string) {
+  const iconData = hasDedicatedProviderIconData(providerID, providerName)
+    ? getProviderIconData(providerID, providerName)
+    : null;
+  const normalizedID = normalizeProviderLogoSlug(providerID);
+  const normalizedIconName = iconData
+    ? normalizeProviderLogoSlug(iconData.name)
+    : "";
+  return (
+    LOBEHUB_PROVIDER_ALIASES.get(normalizedID) ??
+    LOBEHUB_PROVIDER_ALIASES.get(normalizedIconName) ??
+    (normalizedIconName || normalizedID)
+  );
+}
+
+function normalizeProviderLogoSlug(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
 export function ProviderStatusRow({
