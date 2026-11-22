@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.resolve(import.meta.dirname, "../.."),
   reactCompiler: true,
+  images: {
+    remotePatterns: [new URL("https://models.dev/logos/**")],
+  },
   async headers() {
     return [
       {

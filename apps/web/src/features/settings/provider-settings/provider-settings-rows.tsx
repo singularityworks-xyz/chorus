@@ -3,8 +3,8 @@ import type {
   OpencodeProviderStatus,
 } from "@chorus/contracts";
 import { ChevronDownIcon } from "lucide-react";
-import { type ReactNode, useId } from "react";
-import { getProviderIconData } from "@/components/icons";
+import Image from "next/image";
+import { type ReactNode, useId, useState } from "react";
 import { cn } from "@/lib/utils";
 
 function ProviderMark({
@@ -16,50 +16,37 @@ function ProviderMark({
   providerID?: string;
   providerName?: string;
 }) {
-  const iconData =
-    getProviderIconData(providerID, providerName) ??
-    getProviderIconData("opencode", "OpenCode");
-
-  if (!iconData) {
-    return null;
-  }
-
-  const paths = Array.from(iconData.body.matchAll(/<path\s+([^>]*?)\/?>/g));
-
-  return (
-    <svg
-      aria-hidden="true"
-      className={cn("size-4 fill-current", className)}
-      viewBox={iconData.viewBox}
-    >
-      {paths.map((match) => (
-        <path
-          key={`${iconData.name}-${match[1] ?? ""}`}
-          {...parseSvgPathAttributes(match[1] ?? "")}
-        />
-      ))}
-    </svg>
-  );
-}
-
-function parseSvgPathAttributes(
-  source: string
-): React.SVGProps<SVGPathElement> {
-  const attributes: Record<string, string> = {};
-
-  for (const match of source.matchAll(/([:\w-]+)="([^"]*)"/g)) {
-    const [, rawName, value] = match;
-    if (!(rawName && value !== undefined)) {
-      continue;
-    }
-
-    const normalizedName = rawName.replace(/-([a-z])/g, (_, char: string) =>
-      char.toUpperCase()
+  const [logoFailed, setLogoFailed] = useState(false);
+  const initials = (providerName?.trim() || providerID?.trim() || "?")
+    .slice(0, 2)
+    .toUpperCase();
+  if (!(providerID && !logoFailed)) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          "font-semibold text-[9px] text-white/72 uppercase leading-none",
+          className
+        )}
+      >
+        {initials}
+      </span>
     );
-    attributes[normalizedName] = value;
   }
-
-  return attributes;
+  return (
+    <Image
+      alt=""
+      className={cn("size-5 object-contain", className)}
+      decoding="async"
+      height={20}
+      loading="lazy"
+      onError={() => setLogoFailed(true)}
+      referrerPolicy="no-referrer"
+      src={`https://models.dev/logos/${encodeURIComponent(providerID)}.svg`}
+      unoptimized
+      width={20}
+    />
+  );
 }
 
 export function ProviderStatusRow({
