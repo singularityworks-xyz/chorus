@@ -6,6 +6,9 @@ import type { RelayConfig } from "./config/relay-config";
 import type { RelayEnrollment } from "./enrollment/service";
 import { renderPortal } from "./portal/handler";
 import { RelayRateLimiter } from "./rate-limit/limiter";
+import { RELAY_RATE_POLICIES } from "./rate-limit/policies";
+import { PostgresRelayRateBucketStore } from "./rate-limit/postgres-store";
+import { SharedRelayRateLimiter } from "./rate-limit/shared";
 import { type RelayRegistry, RelayRegistryError } from "./registry/service";
 
 export function createRelayApp(options: {
@@ -13,9 +16,25 @@ export function createRelayApp(options: {
   registry: RelayRegistry;
   enrollment: RelayEnrollment;
   config: RelayConfig;
+  sharedRateLimiter?: SharedRelayRateLimiter;
 }) {
   const { auth, registry, enrollment, config } = options;
   const limiter = new RelayRateLimiter();
+  const sharedRateLimiter =
+    options.sharedRateLimiter ??
+    new SharedRelayRateLimiter(
+      new PostgresRelayRateBucketStore(registry.pool),
+      config.authSecret
+    );
+  function rateLimitedResponse(retryAfterSeconds: number): Response {
+    return Response.json(
+      { code: "rate_limited" },
+      {
+        headers: { "retry-after": String(retryAfterSeconds) },
+        status: 429,
+      }
+    );
+  }
   async function account(request: Request) {
     const session = await auth.auth.api.getSession({
       headers: request.headers,
@@ -33,7 +52,7 @@ export function createRelayApp(options: {
       }
       const path = new URL(request.url).pathname;
       const key = request.headers.get("x-real-ip") ?? "unknown";
-      if (!limiter.allow(key, 180)) {
+      if (!limiter.allow(key, 600)) {
         return Response.json(
           { code: "rate_limited" },
           { status: 429, headers: { "retry-after": "60" } }
@@ -92,6 +111,13 @@ export function createRelayApp(options: {
         set.status = 401;
         return { code: "unauthorized" };
       }
+      const budget = await sharedRateLimiter.consume(
+        RELAY_RATE_POLICIES.hostDirectoryAccount,
+        session.user.id
+      );
+      if (!budget.allowed) {
+        return rateLimitedResponse(budget.retryAfterSeconds);
+      }
       const hosts = await registry.listHosts(session.user.id);
       return {
         hosts: hosts.map((host) => ({
@@ -108,20 +134,29 @@ export function createRelayApp(options: {
         set.status = 401;
         return { code: "unauthorized" };
       }
+      const budget = await sharedRateLimiter.consume(
+        RELAY_RATE_POLICIES.hostRemovalAccount,
+        session.user.id
+      );
+      if (!budget.allowed) {
+        return rateLimitedResponse(budget.retryAfterSeconds);
+      }
       await registry.revokeHost(session.user.id, z.uuid().parse(params.id));
       return { revoked: true };
     })
-    .post("/v1/enrollments", async ({ body, request, set }) => {
-      if (
-        !limiter.allow(
-          `enroll:${request.headers.get("x-real-ip") ?? "unknown"}`,
-          10
-        )
-      ) {
-        set.status = 429;
-        return { code: "rate_limited" };
+    .post("/v1/enrollments", async ({ body, request }) => {
+      const input = relayEnrollmentRequestSchema.parse(body);
+      const source = request.headers.get("x-real-ip") ?? "unknown";
+      for (const [policy, principal] of [
+        [RELAY_RATE_POLICIES.enrollmentSource, source],
+        [RELAY_RATE_POLICIES.enrollmentHost, input.hostId],
+      ] as const) {
+        const budget = await sharedRateLimiter.consume(policy, principal);
+        if (!budget.allowed) {
+          return rateLimitedResponse(budget.retryAfterSeconds);
+        }
       }
-      return await enrollment.begin(relayEnrollmentRequestSchema.parse(body));
+      return await enrollment.begin(input);
     })
     .post("/v1/enrollments/poll", ({ body }) => enrollment.poll(body))
     .post("/v1/enrollments/ack", ({ body }) => enrollment.poll(body, true))
@@ -141,6 +176,13 @@ export function createRelayApp(options: {
       if (Date.now() - session.session.createdAt.getTime() > 600_000) {
         set.status = 403;
         return { code: "reauthentication_required" };
+      }
+      const budget = await sharedRateLimiter.consume(
+        RELAY_RATE_POLICIES.hostApprovalAccount,
+        session.user.id
+      );
+      if (!budget.allowed) {
+        return rateLimitedResponse(budget.retryAfterSeconds);
       }
       await enrollment.approve(params.id, session.user.id, request.headers);
       return { approved: true };

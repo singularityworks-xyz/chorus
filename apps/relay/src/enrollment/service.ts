@@ -54,7 +54,7 @@ export class RelayEnrollment {
       const pending = await client.query<{ count: number }>(
         "SELECT count(*)::int AS count FROM relay_enrollments"
       );
-      if ((pending.rows[0]?.count ?? 0) >= 1000) {
+      if ((pending.rows[0]?.count ?? 0) >= this.#config.maxPendingEnrollments) {
         throw new RelayRegistryError("capacity");
       }
       const exists = await client.query(

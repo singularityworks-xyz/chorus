@@ -1,0 +1,37 @@
+# Remote relay implementation
+
+## Phase A: Frame
+
+- [x] Read the poteto-mode Principles section and relevant pstack workflows.
+- [x] Define completion: existing frp users remain compatible; opted-in Cloudflare hosts use a single stable HTTPS origin; QR and manual pairing end in one host session; live state catches up safely; revoke/remove closes access; quotas and abuse budgets work across workers.
+- [x] Scope: seven implementation units from the saved plan. Largest risks are Cloudflare provider reconciliation, host credential lifecycle, and pairing/session idempotence. Real Cloudflare acceptance needs staging credentials and a disposable DNS zone; mobile acceptance needs physical iOS and Android devices.
+- [x] Rigor: high because this changes internet-facing authentication, account-owned provider resources, and existing paired sessions.
+
+## Phase B: Design the workflow
+
+- [x] Keep the existing frp connector and add a discriminated provider boundary for Cloudflare.
+- [x] Put shared account, host, and pairing budgets in PostgreSQL; keep device-local limits on the host.
+- [x] Use the saved plan's seven implementation units and dependency order.
+- [x] Capture the pre-change baseline before each unit.
+
+## Phase C: Run the loop
+
+- [x] 1. Lock down the managed host gateway and keep legacy frp behavior. Focused auth and route tests pass; Caddy binary adaptation and HTTPS acceptance remain for staging.
+- [ ] 2. Add durable Cloudflare provisioning, DNS quota reservation, and cleanup.
+- [ ] 3. Run cloudflared safely and verify public readiness.
+- [ ] 4. Implement one QR/manual pairing protocol with idempotent session issuance.
+- [ ] 5. Add the account portal pairing and machine UI.
+- [ ] 6. Fix live-board identity, reconnect, and abuse budgets.
+- [ ] 7. Add packaging, operations, staging checks, and pilot controls.
+- [ ] Verify each unit before moving to the next.
+
+## Phase D: Keep the audit trail
+
+- [ ] Record important decisions, changes, and verification results in `.audit/remote-relay-implementation.tsv`.
+- [ ] Audit the log against the current Codex session before handoff.
+- [ ] Get an independent review of the trail and implementation before calling the work complete.
+
+## Phase E: Verify and hand back
+
+- [ ] Run required checks and inspect the final diff and working tree.
+- [ ] Separate verified results from Cloudflare, packaging, and physical-device checks that remain unavailable locally.

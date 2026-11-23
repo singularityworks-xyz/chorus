@@ -18,6 +18,7 @@ export function loadRelayConfig(
     googleClientSecret: z.string().min(1),
     maxOnlineHosts: z.coerce.number().int().min(1).max(1000),
     maxHostsPerAccount: z.coerce.number().int().min(1).max(20),
+    maxPendingEnrollments: z.coerce.number().int().min(1).max(10_000),
     turnstileSecret: z.string().min(1),
     turnstileSiteKey: z.string().min(1),
   });
@@ -33,6 +34,7 @@ export function loadRelayConfig(
     tunnelOrigin: env.RELAY_TUNNEL_ORIGIN,
     maxOnlineHosts: env.RELAY_MAX_ONLINE_HOSTS ?? 100,
     maxHostsPerAccount: env.RELAY_MAX_HOSTS_PER_ACCOUNT ?? 3,
+    maxPendingEnrollments: env.RELAY_MAX_PENDING_ENROLLMENTS ?? 300,
     turnstileSecret: env.RELAY_TURNSTILE_SECRET,
     turnstileSiteKey: env.RELAY_TURNSTILE_SITE_KEY,
   });

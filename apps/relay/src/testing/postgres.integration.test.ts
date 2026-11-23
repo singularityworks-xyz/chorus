@@ -8,10 +8,14 @@ import {
 } from "bun:test";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
+import { RELAY_RATE_POLICIES } from "../rate-limit/policies";
+import { PostgresRelayRateBucketStore } from "../rate-limit/postgres-store";
+import { SharedRelayRateLimiter } from "../rate-limit/shared";
 import { RelayRegistry, RelayRegistryError } from "../registry/service";
 import { createPostgresFixture } from "./postgres";
 
 const databaseUrl = process.env.CHORUS_TEST_POSTGRES_URL;
+const BUCKET_KEY_PATTERN = /^[a-f0-9]{64}$/;
 
 describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
   let fixture: Awaited<ReturnType<typeof createPostgresFixture>> | undefined;
@@ -29,9 +33,42 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
   }, 30_000);
   beforeEach(async () => {
     await database().registry.pool.query(
-      "TRUNCATE relay_connections, relay_hosts, relay_enrollments"
+      "TRUNCATE relay_connections, relay_hosts, relay_enrollments, relay_rate_limit_buckets"
     );
   });
+
+  test("enforces one shared account budget across separate relay workers", async () => {
+    const { registry, config } = database();
+    const firstWorker = new SharedRelayRateLimiter(
+      new PostgresRelayRateBucketStore(registry.pool),
+      config.authSecret
+    );
+    const secondWorker = new SharedRelayRateLimiter(
+      new PostgresRelayRateBucketStore(registry.pool),
+      config.authSecret
+    );
+    const attempts = await Promise.all(
+      Array.from({ length: 24 }, (_, index) =>
+        (index % 2 === 0 ? firstWorker : secondWorker).consume(
+          RELAY_RATE_POLICIES.hostApprovalAccount,
+          "verified-account"
+        )
+      )
+    );
+
+    expect(attempts.filter((attempt) => attempt.allowed)).toHaveLength(3);
+    expect(
+      attempts
+        .filter((attempt) => !attempt.allowed)
+        .every((attempt) => attempt.retryAfterSeconds > 0)
+    ).toBe(true);
+    const buckets = await registry.pool.query<{ bucket_key: string }>(
+      "SELECT bucket_key FROM relay_rate_limit_buckets"
+    );
+    expect(buckets.rows).toHaveLength(1);
+    expect(buckets.rows[0]?.bucket_key).toMatch(BUCKET_KEY_PATTERN);
+    expect(buckets.rows[0]?.bucket_key).not.toContain("verified-account");
+  }, 20_000);
   afterAll(async () => {
     await fixture?.close();
   });

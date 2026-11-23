@@ -33,6 +33,13 @@ CREATE TABLE IF NOT EXISTS relay_enrollments (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS relay_enrollments_expiry ON relay_enrollments(expires_at);
+CREATE TABLE IF NOT EXISTS relay_rate_limit_buckets (
+  bucket_key TEXT PRIMARY KEY CHECK(length(bucket_key) = 64),
+  tokens DOUBLE PRECISION NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS relay_rate_limit_buckets_expiry ON relay_rate_limit_buckets(expires_at);
 `;
 
 const hostRowSchema = z.object({
