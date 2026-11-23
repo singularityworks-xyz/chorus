@@ -20,6 +20,8 @@ describe("user host TLS endpoint", () => {
     expect(text).toContain("strict_sni_host on");
     expect(text).toContain("respond @bootstrap 403");
     expect(text).toContain("respond @foreign_origin 403");
+    expect(text).not.toContain("@blocked_managed_routes");
+    expect(text).toContain("header_up -x-chorus-remote-ingress");
     expect(text).toContain("disable_tlsalpn_challenge");
     expect(text).toContain("handle /auth/relay-probe");
     expect(text).toContain("127.0.0.1:3000");
@@ -40,5 +42,27 @@ describe("user host TLS endpoint", () => {
       createHostProxyConfig({ ...options, acmePort: options.httpsPort })
     ).toThrow();
     expect(() => createHostProxyConfig({ ...options, webPort: 0 })).toThrow();
+  });
+
+  test("Cloudflare ingress blocks legacy login and host management routes", () => {
+    const text = createHostProxyConfig({
+      ...options,
+      ingressProvider: "cloudflare",
+    });
+    expect(text).toContain(
+      "@blocked_managed_routes path /auth/login /api/auth/login /hosting/remote* /api/hosting/remote* /health"
+    );
+    expect(text).toContain("respond @blocked_managed_routes 404");
+    expect(text).toContain("header_up x-chorus-remote-ingress cloudflare");
+    expect(text).toContain("header_up X-Forwarded-Proto https");
+    expect(text).toContain("http://h-test.hosts.example.com {");
+    expect(text).not.toContain("https://h-test.hosts.example.com {");
+    expect(text).not.toContain("issuer acme");
+    expect(text).toContain('Cache-Control "no-store"');
+    expect(text).toContain(
+      'header @immutable_assets Cache-Control "public, max-age=31536000, immutable"'
+    );
+    expect(text).toContain("@serve path /ws /auth/* /voice/*");
+    expect(text).not.toContain("@serve path /ws /auth/* /voice/* /health");
   });
 });

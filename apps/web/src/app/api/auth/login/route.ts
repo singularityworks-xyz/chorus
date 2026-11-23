@@ -1,6 +1,14 @@
+import { REMOTE_INGRESS_HEADER } from "@chorus/contracts";
 import { isUnauthorized, postToServeUnauthenticated } from "@/lib/chorus-serve";
 
 export async function POST(request: Request) {
+  if (request.headers.get(REMOTE_INGRESS_HEADER) === "cloudflare") {
+    return Response.json(
+      { code: "not_found" },
+      { status: 404, headers: { "cache-control": "no-store" } }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

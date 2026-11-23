@@ -2,6 +2,7 @@
 export * from "./auth/contracts";
 export * from "./auth/local-origin";
 export * from "./hosting/contracts";
+export * from "./hosting/ingress";
 export * from "./hosting/transfer/checkpoint";
 export * from "./hosting/transfer/repository";
 export * from "./hosting/transfer/review";

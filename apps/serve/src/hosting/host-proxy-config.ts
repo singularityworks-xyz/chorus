@@ -1,4 +1,8 @@
-import { hostIdSchema } from "@chorus/contracts";
+import {
+  hostIdSchema,
+  REMOTE_INGRESS_HEADER,
+  type RemoteIngressProvider,
+} from "@chorus/contracts";
 
 const HOSTNAME = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 
@@ -9,6 +13,7 @@ export function createHostProxyConfig(options: {
   webPort: number;
   httpsPort: number;
   acmePort: number;
+  ingressProvider?: RemoteIngressProvider;
 }): string {
   hostIdSchema.parse(options.hostId);
   if (!HOSTNAME.test(options.hostname)) {
@@ -28,6 +33,34 @@ export function createHostProxyConfig(options: {
   ) {
     throw new Error("host listener ports must be distinct valid ports");
   }
+  const cloudflareManaged = options.ingressProvider === "cloudflare";
+  const siteAddress = cloudflareManaged
+    ? `http://${options.hostname}`
+    : `https://${options.hostname}`;
+  const frpHttpSite = cloudflareManaged
+    ? ""
+    : `http://${options.hostname} {
+  bind 127.0.0.1
+  respond 404
+}
+
+`;
+  const tlsIssuer = cloudflareManaged
+    ? ""
+    : `  tls {
+    issuer acme {
+      disable_tlsalpn_challenge
+    }
+  }
+`;
+  const serveMatcher = cloudflareManaged
+    ? "@serve path /ws /auth/* /voice/*"
+    : "@serve path /ws /auth/* /voice/* /health";
+  const managedIngressHeader = cloudflareManaged
+    ? `header_up X-Forwarded-Host ${options.hostname}
+      header_up X-Forwarded-Proto https
+      header_up ${REMOTE_INGRESS_HEADER} cloudflare`
+    : `header_up -${REMOTE_INGRESS_HEADER}`;
   return `{
   admin off
   persist_config off
@@ -43,25 +76,23 @@ export function createHostProxyConfig(options: {
   }
 }
 
-http://${options.hostname} {
+${frpHttpSite}${siteAddress} {
   bind 127.0.0.1
-  respond 404
-}
-
-https://${options.hostname} {
-  bind 127.0.0.1
-  tls {
-    issuer acme {
-      disable_tlsalpn_challenge
-    }
-  }
-  header {
-    Strict-Transport-Security "max-age=31536000"
+${tlsIssuer}  header {
+${cloudflareManaged ? '    Cache-Control "no-store"\n' : ""}    Strict-Transport-Security "max-age=31536000"
     X-Content-Type-Options nosniff
     Referrer-Policy no-referrer
     -Server
   }
-  @foreign_origin {
+${
+  cloudflareManaged
+    ? `  @immutable_assets path /_next/static/*
+  header @immutable_assets Cache-Control "public, max-age=31536000, immutable"
+  @blocked_managed_routes path /auth/login /api/auth/login /hosting/remote* /api/hosting/remote* /health
+  respond @blocked_managed_routes 404
+`
+    : ""
+}  @foreign_origin {
     header Origin *
     not header Origin https://${options.hostname}
   }
@@ -73,12 +104,16 @@ https://${options.hostname} {
     header Cache-Control no-store
     respond ${JSON.stringify(JSON.stringify({ hostId: options.hostId }))} 200
   }
-  @serve path /ws /auth/* /voice/* /health
+${serveMatcher}
   handle @serve {
-    reverse_proxy 127.0.0.1:${options.servePort}
+    reverse_proxy 127.0.0.1:${options.servePort} {
+      ${managedIngressHeader}
+    }
   }
   handle {
-    reverse_proxy 127.0.0.1:${options.webPort}
+    reverse_proxy 127.0.0.1:${options.webPort} {
+      ${managedIngressHeader}
+    }
   }
 }
 `;
