@@ -5,6 +5,7 @@ import { loadRelayConfig } from "./relay-config";
 describe("relay configuration", () => {
   test("requires secure isolated origins and bounded launch capacity", () => {
     expect(loadRelayConfig(testEnvironment).maxOnlineHosts).toBe(100);
+    expect(loadRelayConfig(testEnvironment).maxCloudflareTunnels).toBe(150);
     expect(loadRelayConfig(testEnvironment).maxPendingEnrollments).toBe(300);
     for (const override of [
       { RELAY_ACCOUNT_ORIGIN: "http://accounts.example.com" },
@@ -13,6 +14,7 @@ describe("relay configuration", () => {
       { RELAY_HOSTS_DOMAIN: "*.example.net" },
       { RELAY_MAX_ONLINE_HOSTS: "10001" },
       { RELAY_MAX_HOSTS_PER_ACCOUNT: "0" },
+      { RELAY_MAX_CLOUDFLARE_TUNNELS: "1001" },
       { RELAY_MAX_PENDING_ENROLLMENTS: "10001" },
     ]) {
       expect(() =>
@@ -31,6 +33,37 @@ describe("relay configuration", () => {
     } catch (error) {
       expect(String(error)).toContain("databaseUrl");
       expect(String(error)).not.toContain("invalid-private-value");
+    }
+  });
+
+  test("requires a complete Cloudflare provider configuration when selected", () => {
+    const cloudflareEnvironment = {
+      ...testEnvironment,
+      RELAY_CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+      RELAY_CLOUDFLARE_API_TOKEN: "private-cloudflare-token",
+      RELAY_CLOUDFLARE_ZONE_DOMAIN: "example.net",
+      RELAY_CLOUDFLARE_ZONE_ID: "b".repeat(32),
+      RELAY_INGRESS_PROVIDER: "cloudflare",
+    };
+    expect(loadRelayConfig(cloudflareEnvironment).ingressProvider).toBe(
+      "cloudflare"
+    );
+    for (const override of [
+      { RELAY_CLOUDFLARE_API_TOKEN: undefined },
+      { RELAY_CLOUDFLARE_ZONE_DOMAIN: "example.org" },
+      { RELAY_CLOUDFLARE_ZONE_ID: "invalid" },
+    ]) {
+      expect(() =>
+        loadRelayConfig({ ...cloudflareEnvironment, ...override })
+      ).toThrow();
+    }
+    try {
+      loadRelayConfig({
+        ...cloudflareEnvironment,
+        RELAY_CLOUDFLARE_API_TOKEN: undefined,
+      });
+    } catch (error) {
+      expect(String(error)).not.toContain("private-cloudflare-token");
     }
   });
 });

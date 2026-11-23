@@ -25,6 +25,28 @@ describe("packaged connector integrity", () => {
         caddy: join(root, `caddy${extension}`),
         frpc: join(root, `frpc${extension}`),
       });
+      await expect(
+        verifiedConnectorBinaries(root, { ingressProvider: "cloudflare" })
+      ).rejects.toThrow("missing from the connector manifest");
+      await writeFile(join(root, `cloudflared${extension}`), content);
+      await writeFile(
+        join(root, "manifest.json"),
+        JSON.stringify({
+          platform: process.platform,
+          arch: process.arch,
+          caddy: manifest.caddy,
+          cloudflared: { version: "2026.1.0", sha256: hash },
+        })
+      );
+      expect(
+        await verifiedConnectorBinaries(root, {
+          ingressProvider: "cloudflare",
+        })
+      ).toEqual({
+        caddy: join(root, `caddy${extension}`),
+        cloudflared: join(root, `cloudflared${extension}`),
+      });
+      await writeFile(join(root, "manifest.json"), JSON.stringify(manifest));
       await writeFile(join(root, `frpc${extension}`), "tampered");
       await expect(verifiedConnectorBinaries(root)).rejects.toThrow(
         "verification failed"

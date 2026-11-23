@@ -8,18 +8,37 @@ import {
 import { SecretEnvelope } from "@chorus/security";
 import { z } from "zod";
 import type { RelayAuth } from "../auth/service";
+import {
+  CloudflareProviderError,
+  CloudflareTunnelProvider,
+  type RelayCloudflareProvisioner,
+} from "../cloudflare/provider";
 import type { RelayConfig } from "../config/relay-config";
+import { RELAY_RATE_POLICIES } from "../rate-limit/policies";
+import { PostgresRelayRateBucketStore } from "../rate-limit/postgres-store";
+import { SharedRelayRateLimiter } from "../rate-limit/shared";
 import { type RelayRegistry, RelayRegistryError } from "../registry/service";
 
 const enrollmentSchema = relayEnrollmentRequestSchema.extend({
   enrollmentId: z.uuid(),
   pollDigest: z.string().length(64),
-  status: z.enum(["pending", "approved", "complete", "cancelled"]),
+  status: z.enum([
+    "pending",
+    "provisioning",
+    "approved",
+    "complete",
+    "cancelled",
+  ]),
   envelope: z.string().nullable(),
   expiresAt: z.date(),
+  nextAttemptAt: z.date(),
 });
 
-const ENROLLMENT_COLUMNS = `enrollment_id AS "enrollmentId", poll_digest AS "pollDigest", host_id AS "hostId", label, public_key AS "publicKey", status, credential_envelope AS envelope, expires_at AS "expiresAt"`;
+const ENROLLMENT_COLUMNS = `enrollment_id AS "enrollmentId", poll_digest AS "pollDigest", host_id AS "hostId", label, public_key AS "publicKey", origin_port AS "originPort", status, credential_envelope AS envelope, expires_at AS "expiresAt", next_attempt_at AS "nextAttemptAt"`;
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
 
 function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -30,8 +49,14 @@ export class RelayEnrollment {
   readonly #auth: RelayAuth;
   readonly #config: RelayConfig;
   readonly #envelope: SecretEnvelope;
+  readonly #cloudflare: RelayCloudflareProvisioner | null;
 
-  constructor(registry: RelayRegistry, auth: RelayAuth, config: RelayConfig) {
+  constructor(
+    registry: RelayRegistry,
+    auth: RelayAuth,
+    config: RelayConfig,
+    cloudflareProvider?: RelayCloudflareProvisioner
+  ) {
     this.#registry = registry;
     this.#auth = auth;
     this.#config = config;
@@ -39,6 +64,36 @@ export class RelayEnrollment {
       config.authSecret,
       "relay-enrollment-delivery:v1"
     );
+    if (cloudflareProvider) {
+      this.#cloudflare = cloudflareProvider;
+    } else if (config.ingressProvider === "cloudflare") {
+      const rateLimiter = new SharedRelayRateLimiter(
+        new PostgresRelayRateBucketStore(registry.pool),
+        config.authSecret
+      );
+      this.#cloudflare = new CloudflareTunnelProvider({
+        accountId: config.cloudflareAccountId,
+        apiToken: config.cloudflareApiToken,
+        beforeRequest: async () => {
+          for (let attempt = 0; attempt < 20; attempt += 1) {
+            const budget = await rateLimiter.consume(
+              RELAY_RATE_POLICIES.providerApi,
+              config.cloudflareAccountId
+            );
+            if (budget.allowed) {
+              return;
+            }
+            await delay(Math.min(budget.retryAfterSeconds * 1000, 15_000));
+          }
+          throw new CloudflareProviderError("unavailable");
+        },
+        hostsDomain: config.hostsDomain,
+        zoneDomain: config.cloudflareZoneDomain,
+        zoneId: config.cloudflareZoneId,
+      });
+    } else {
+      this.#cloudflare = null;
+    }
   }
 
   async begin(input: RelayEnrollmentRequest) {
@@ -49,7 +104,7 @@ export class RelayEnrollment {
     await this.#registry.transaction(async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(17475, 2)");
       await client.query(
-        "DELETE FROM relay_enrollments WHERE expires_at < now()"
+        "DELETE FROM relay_enrollments WHERE expires_at < now() AND status <> 'provisioning'"
       );
       const pending = await client.query<{ count: number }>(
         "SELECT count(*)::int AS count FROM relay_enrollments"
@@ -65,13 +120,14 @@ export class RelayEnrollment {
         throw new RelayRegistryError("host_conflict");
       }
       await client.query(
-        "INSERT INTO relay_enrollments(enrollment_id,poll_digest,host_id,label,public_key,expires_at) VALUES ($1,$2,$3,$4,$5,$6)",
+        "INSERT INTO relay_enrollments(enrollment_id,poll_digest,host_id,label,public_key,origin_port,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7)",
         [
           enrollmentId,
           digest(pollSecret),
           request.hostId,
           request.label,
           JSON.stringify(request.publicKey),
+          request.originPort,
           expiresAt,
         ]
       );
@@ -98,6 +154,7 @@ export class RelayEnrollment {
       enrollmentId,
       label: row.label,
       hostId: row.hostId,
+      originPort: row.originPort,
       publicKey: row.publicKey,
       status: row.status,
       expiresAt: row.expiresAt.getTime(),
@@ -110,6 +167,10 @@ export class RelayEnrollment {
     headers: Headers
   ): Promise<void> {
     z.uuid().parse(enrollmentId);
+    if (this.#cloudflare) {
+      await this.#approveCloudflare(enrollmentId, accountId, true);
+      return;
+    }
     let createdClientId: string | undefined;
     try {
       await this.#registry.transaction(async (client) => {
@@ -188,7 +249,10 @@ export class RelayEnrollment {
       if (row.status === "complete") {
         return { status: "complete" as const };
       }
-      if (row.status === "pending" && !acknowledge) {
+      if (
+        (row.status === "pending" || row.status === "provisioning") &&
+        !acknowledge
+      ) {
         return { status: "pending" as const };
       }
       if (row.status !== "approved" || !row.envelope) {
@@ -206,5 +270,254 @@ export class RelayEnrollment {
       );
       return { status: "approved" as const, connection };
     });
+  }
+
+  async revokeHost(accountId: string, hostId: string): Promise<void> {
+    const lock = await this.#registry.pool.connect();
+    const lockName = `chorus-cloudflare-host:${hostId}`;
+    let lockHeld = false;
+    try {
+      await lock.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [
+        lockName,
+      ]);
+      lockHeld = true;
+      const host = await this.#registry.revokeHost(accountId, hostId);
+      if (host.ingressProvider === "cloudflare") {
+        await this.#cloudflare?.remove(hostId, host.hostname);
+      }
+      await this.#registry.forgetRevokedHost(accountId, hostId);
+    } finally {
+      if (lockHeld) {
+        await lock
+          .query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [
+            lockName,
+          ])
+          .catch(() => undefined);
+      }
+      lock.release();
+    }
+  }
+
+  async reconcileCloudflareProvisioning(): Promise<void> {
+    if (!this.#cloudflare) {
+      return;
+    }
+    const due = await this.#registry.pool.query<{
+      accountId: string;
+      enrollmentId: string;
+      expiresAt: Date;
+    }>(
+      `SELECT e.enrollment_id AS "enrollmentId",h.account_id AS "accountId",e.expires_at AS "expiresAt"
+       FROM relay_enrollments e JOIN relay_hosts h USING(host_id)
+       WHERE e.status='provisioning' AND e.next_attempt_at <= now()
+       ORDER BY e.next_attempt_at LIMIT 20`
+    );
+    for (const row of due.rows) {
+      if (row.expiresAt.getTime() <= Date.now()) {
+        await this.#expireCloudflareProvisioning(
+          row.enrollmentId,
+          row.accountId
+        );
+      } else {
+        await this.#approveCloudflare(
+          row.enrollmentId,
+          row.accountId,
+          false
+        ).catch(() => undefined);
+      }
+    }
+  }
+
+  async #approveCloudflare(
+    enrollmentId: string,
+    accountId: string,
+    forceRetry: boolean
+  ): Promise<void> {
+    const provider = this.#cloudflare;
+    if (!provider) {
+      throw new CloudflareProviderError("unavailable");
+    }
+    const identity = await this.#registry.pool.query<{ hostId: string }>(
+      'SELECT host_id AS "hostId" FROM relay_enrollments WHERE enrollment_id=$1',
+      [enrollmentId]
+    );
+    const hostId = z.uuid().safeParse(identity.rows[0]?.hostId);
+    if (!hostId.success) {
+      throw new RelayRegistryError("invalid_enrollment");
+    }
+    const lock = await this.#registry.pool.connect();
+    let lockHeld = false;
+    try {
+      await lock.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [
+        `chorus-cloudflare-host:${hostId.data}`,
+      ]);
+      lockHeld = true;
+      const claim = await this.#registry.transaction(async (client) => {
+        const result = await client.query(
+          `SELECT ${ENROLLMENT_COLUMNS} FROM relay_enrollments WHERE enrollment_id=$1 AND expires_at > now() FOR UPDATE`,
+          [enrollmentId]
+        );
+        if (!result.rows[0]) {
+          throw new RelayRegistryError("invalid_enrollment");
+        }
+        const row = enrollmentSchema.parse(result.rows[0]);
+        if (row.status === "approved" || row.status === "complete") {
+          return null;
+        }
+        if (row.status === "pending") {
+          const hostname = await this.#registry.reserveHost(client, {
+            accountId,
+            ...row,
+            ingressProvider: "cloudflare",
+            ready: false,
+          });
+          await client.query(
+            "UPDATE relay_enrollments SET status='provisioning',expires_at=now()+INTERVAL '1 day',next_attempt_at=now()+INTERVAL '2 minutes' WHERE enrollment_id=$1",
+            [enrollmentId]
+          );
+          return { hostId: row.hostId, hostname, originPort: row.originPort };
+        }
+        if (
+          row.status !== "provisioning" ||
+          (!forceRetry && row.nextAttemptAt.getTime() > Date.now())
+        ) {
+          return null;
+        }
+        const hostResult = await client.query<{ hostname: string }>(
+          "SELECT hostname FROM relay_hosts WHERE host_id=$1 AND account_id=$2 AND ingress_provider='cloudflare' AND NOT revoked AND NOT ready",
+          [row.hostId, accountId]
+        );
+        const hostname = hostResult.rows[0]?.hostname;
+        if (!hostname) {
+          throw new RelayRegistryError("invalid_enrollment");
+        }
+        await client.query(
+          "UPDATE relay_enrollments SET next_attempt_at=now()+INTERVAL '2 minutes' WHERE enrollment_id=$1",
+          [enrollmentId]
+        );
+        return { hostId: row.hostId, hostname, originPort: row.originPort };
+      });
+      if (!claim) {
+        return;
+      }
+      const tunnel = await provider.provision(claim);
+      const connection = relayMachineConnectionSchema.parse({
+        hostId: tunnel.hostId,
+        hostname: tunnel.hostname,
+        provider: "cloudflare",
+        tunnelId: tunnel.tunnelId,
+        tunnelToken: tunnel.tunnelToken,
+      });
+      await this.#registry.transaction(async (client) => {
+        const enrollment = await client.query(
+          "SELECT status FROM relay_enrollments WHERE enrollment_id=$1 AND host_id=$2 AND expires_at > now() FOR UPDATE",
+          [enrollmentId, claim.hostId]
+        );
+        if (enrollment.rows[0]?.status !== "provisioning") {
+          throw new RelayRegistryError("invalid_enrollment");
+        }
+        const host = await client.query(
+          "UPDATE relay_hosts SET ready=TRUE WHERE host_id=$1 AND account_id=$2 AND ingress_provider='cloudflare' AND NOT revoked AND NOT ready RETURNING host_id",
+          [claim.hostId, accountId]
+        );
+        if (host.rowCount !== 1) {
+          throw new RelayRegistryError("host_not_found");
+        }
+        await client.query(
+          "UPDATE relay_enrollments SET status='approved',credential_envelope=$2,provisioning_attempts=0 WHERE enrollment_id=$1",
+          [
+            enrollmentId,
+            this.#envelope.seal(enrollmentId, JSON.stringify(connection)),
+          ]
+        );
+      });
+    } catch (error) {
+      await this.#registry.pool
+        .query(
+          "UPDATE relay_enrollments SET provisioning_attempts=provisioning_attempts+1,next_attempt_at=now()+(LEAST(900,15*power(2,LEAST(provisioning_attempts,6))) * INTERVAL '1 second') WHERE enrollment_id=$1 AND status='provisioning'",
+          [enrollmentId]
+        )
+        .catch(() => undefined);
+      throw error;
+    } finally {
+      if (lockHeld) {
+        await lock
+          .query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [
+            `chorus-cloudflare-host:${hostId.data}`,
+          ])
+          .catch(() => undefined);
+      }
+      lock.release();
+    }
+  }
+
+  async #expireCloudflareProvisioning(
+    enrollmentId: string,
+    accountId: string
+  ): Promise<void> {
+    const provider = this.#cloudflare;
+    if (!provider) {
+      return;
+    }
+    const identity = await this.#registry.pool.query<{ hostId: string }>(
+      'SELECT host_id AS "hostId" FROM relay_enrollments WHERE enrollment_id=$1',
+      [enrollmentId]
+    );
+    const hostId = z.uuid().safeParse(identity.rows[0]?.hostId);
+    if (!hostId.success) {
+      return;
+    }
+    const lock = await this.#registry.pool.connect();
+    let lockHeld = false;
+    try {
+      await lock.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [
+        `chorus-cloudflare-host:${hostId.data}`,
+      ]);
+      lockHeld = true;
+      const result = await this.#registry.pool.query<{
+        hostId: string;
+        hostname: string;
+      }>(
+        `SELECT h.host_id AS "hostId",h.hostname FROM relay_enrollments e
+         JOIN relay_hosts h USING(host_id)
+         WHERE e.enrollment_id=$1 AND e.status='provisioning'
+         AND e.expires_at <= now() AND h.account_id=$2
+         AND h.ingress_provider='cloudflare' AND NOT h.ready`,
+        [enrollmentId, accountId]
+      );
+      const host = result.rows[0];
+      if (!host) {
+        return;
+      }
+      try {
+        await provider.remove(host.hostId, host.hostname);
+        await this.#registry.transaction(async (client) => {
+          await client.query(
+            "UPDATE relay_enrollments SET status='cancelled',credential_envelope=NULL WHERE enrollment_id=$1 AND status='provisioning' AND expires_at <= now()",
+            [enrollmentId]
+          );
+          await client.query(
+            "DELETE FROM relay_hosts WHERE host_id=$1 AND account_id=$2 AND ingress_provider='cloudflare' AND NOT ready",
+            [host.hostId, accountId]
+          );
+        });
+      } catch {
+        await this.#registry.pool
+          .query(
+            "UPDATE relay_enrollments SET provisioning_attempts=provisioning_attempts+1,next_attempt_at=now()+(LEAST(900,15*power(2,LEAST(provisioning_attempts,6))) * INTERVAL '1 second') WHERE enrollment_id=$1 AND status='provisioning'",
+            [enrollmentId]
+          )
+          .catch(() => undefined);
+      }
+    } finally {
+      if (lockHeld) {
+        await lock
+          .query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [
+            `chorus-cloudflare-host:${hostId.data}`,
+          ])
+          .catch(() => undefined);
+      }
+      lock.release();
+    }
   }
 }

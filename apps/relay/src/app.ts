@@ -141,7 +141,7 @@ export function createRelayApp(options: {
       if (!budget.allowed) {
         return rateLimitedResponse(budget.retryAfterSeconds);
       }
-      await registry.revokeHost(session.user.id, z.uuid().parse(params.id));
+      await enrollment.revokeHost(session.user.id, z.uuid().parse(params.id));
       return { revoked: true };
     })
     .post("/v1/enrollments", async ({ body, request }) => {

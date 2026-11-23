@@ -45,6 +45,7 @@ export class NativeHostConnector {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #generation = 0;
   #running: Promise<void> = Promise.resolve();
+  #cleanup: Promise<void> = Promise.resolve();
   #abort = new AbortController();
   #state: HostConnectorStatus = {
     state: "disabled",
@@ -67,6 +68,13 @@ export class NativeHostConnector {
     for (const child of this.#children) {
       child.kill("SIGKILL");
     }
+    this.#cleanup = Promise.all([
+      rm(join(this.#options.directory, "frpc.toml"), { force: true }),
+      rm(join(this.#options.directory, "cloudflared.token"), { force: true }),
+    ]).then(
+      () => undefined,
+      () => undefined
+    );
     this.#state = { state: "disabled", error: null, publicOrigin: null };
   }
 
@@ -85,10 +93,14 @@ export class NativeHostConnector {
     clearTimeout(this.#timer);
     this.#timer = undefined;
     await this.#running;
+    await this.#cleanup;
     const children = this.#children.splice(0);
     this.#state = { state: "disabled", error: null, publicOrigin: null };
     await Promise.all(children.map(terminate));
-    await rm(join(this.#options.directory, "frpc.toml"), { force: true });
+    await Promise.all([
+      rm(join(this.#options.directory, "frpc.toml"), { force: true }),
+      rm(join(this.#options.directory, "cloudflared.token"), { force: true }),
+    ]);
   }
 
   async #launch(
@@ -97,22 +109,38 @@ export class NativeHostConnector {
     attempt: number
   ): Promise<void> {
     try {
+      const cloudflareConnection = "provider" in connection ? connection : null;
+      const cloudflareManaged = cloudflareConnection !== null;
       const binaries = await verifiedConnectorBinaries(
-        this.#options.binaryDirectory
+        this.#options.binaryDirectory,
+        { ingressProvider: cloudflareManaged ? "cloudflare" : "frp" }
       );
       const caFile = join(this.#options.directory, "relay-roots.pem");
       const tunnelFile = join(this.#options.directory, "frpc.toml");
+      const cloudflaredTokenFile = join(
+        this.#options.directory,
+        "cloudflared.token"
+      );
       const proxyFile = join(this.#options.directory, "Caddyfile");
       await writeFile(caFile, trustedRelayAuthorities(), { mode: 0o600 });
-      await writeFile(
-        tunnelFile,
-        createTunnelConfig(connection, { ...this.#options, caFile }),
-        { mode: 0o600 }
-      );
+      if (cloudflareManaged) {
+        await writeFile(
+          cloudflaredTokenFile,
+          cloudflareConnection.tunnelToken,
+          { mode: 0o600 }
+        );
+      } else {
+        await writeFile(
+          tunnelFile,
+          createTunnelConfig(connection, { ...this.#options, caFile }),
+          { mode: 0o600 }
+        );
+      }
       await writeFile(
         proxyFile,
         createHostProxyConfig({
           ...this.#options,
+          ingressProvider: cloudflareManaged ? "cloudflare" : undefined,
           hostname: connection.hostname,
           hostId: connection.hostId,
         }),
@@ -158,7 +186,17 @@ export class NativeHostConnector {
       if (generation !== this.#generation) {
         return;
       }
-      await run(binaries.frpc, ["-c", tunnelFile]);
+      if ("cloudflared" in binaries) {
+        await run(binaries.cloudflared, [
+          "tunnel",
+          "--no-autoupdate",
+          "run",
+          "--token-file",
+          cloudflaredTokenFile,
+        ]);
+      } else {
+        await run(binaries.frpc, ["-c", tunnelFile]);
+      }
       if (generation !== this.#generation) {
         return;
       }
@@ -171,6 +209,9 @@ export class NativeHostConnector {
     } catch {
       if (generation === this.#generation) {
         await Promise.all(this.#children.splice(0).map(terminate));
+        await rm(join(this.#options.directory, "cloudflared.token"), {
+          force: true,
+        });
         if (generation !== this.#generation) {
           return;
         }

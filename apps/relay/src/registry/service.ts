@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS relay_hosts (
   public_key JSONB NOT NULL,
   hostname TEXT UNIQUE NOT NULL,
   client_id TEXT UNIQUE,
+  ingress_provider TEXT NOT NULL DEFAULT 'frp' CHECK(ingress_provider IN ('frp','cloudflare')),
+  ready BOOLEAN NOT NULL DEFAULT TRUE,
   revoked BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -27,8 +29,11 @@ CREATE TABLE IF NOT EXISTS relay_enrollments (
   host_id UUID UNIQUE NOT NULL,
   label TEXT NOT NULL CHECK(length(label) BETWEEN 1 AND 80),
   public_key JSONB NOT NULL,
+  origin_port INTEGER NOT NULL DEFAULT 2080 CHECK(origin_port BETWEEN 1 AND 65535),
   status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','complete','cancelled')),
   credential_envelope TEXT,
+  provisioning_attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   expires_at TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -40,6 +45,17 @@ CREATE TABLE IF NOT EXISTS relay_rate_limit_buckets (
   expires_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS relay_rate_limit_buckets_expiry ON relay_rate_limit_buckets(expires_at);
+ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS ingress_provider TEXT NOT NULL DEFAULT 'frp';
+ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS ready BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE relay_hosts DROP CONSTRAINT IF EXISTS relay_hosts_ingress_provider_check;
+ALTER TABLE relay_hosts ADD CONSTRAINT relay_hosts_ingress_provider_check CHECK(ingress_provider IN ('frp','cloudflare'));
+ALTER TABLE relay_enrollments ADD COLUMN IF NOT EXISTS origin_port INTEGER NOT NULL DEFAULT 2080;
+ALTER TABLE relay_enrollments ADD COLUMN IF NOT EXISTS provisioning_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE relay_enrollments ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE relay_enrollments DROP CONSTRAINT IF EXISTS relay_enrollments_origin_port_check;
+ALTER TABLE relay_enrollments ADD CONSTRAINT relay_enrollments_origin_port_check CHECK(origin_port BETWEEN 1 AND 65535);
+ALTER TABLE relay_enrollments DROP CONSTRAINT IF EXISTS relay_enrollments_status_check;
+ALTER TABLE relay_enrollments ADD CONSTRAINT relay_enrollments_status_check CHECK(status IN ('pending','provisioning','approved','complete','cancelled'));
 `;
 
 const hostRowSchema = z.object({
@@ -51,6 +67,8 @@ const hostRowSchema = z.object({
   public_key: hostPublicKeySchema,
   revoked: z.boolean(),
   online: z.boolean().default(false),
+  ingress_provider: z.enum(["frp", "cloudflare"]).default("frp"),
+  ready: z.boolean().default(true),
 });
 
 export type RelayHost = z.infer<typeof hostRowSchema>;
@@ -77,6 +95,7 @@ export class RelayRegistry {
   readonly #hostsDomain: string;
   readonly #maxHostsPerAccount: number;
   readonly #maxOnlineHosts: number;
+  readonly #maxCloudflareTunnels: number;
 
   constructor(
     pool: Pool,
@@ -84,12 +103,14 @@ export class RelayRegistry {
       hostsDomain: string;
       maxHostsPerAccount: number;
       maxOnlineHosts: number;
+      maxCloudflareTunnels?: number;
     }
   ) {
     this.pool = pool;
     this.#hostsDomain = options.hostsDomain;
     this.#maxHostsPerAccount = options.maxHostsPerAccount;
     this.#maxOnlineHosts = options.maxOnlineHosts;
+    this.#maxCloudflareTunnels = options.maxCloudflareTunnels ?? 150;
   }
 
   async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -109,7 +130,7 @@ export class RelayRegistry {
 
   async listHosts(accountId: string): Promise<RelayHost[]> {
     const result = await this.pool.query(
-      "SELECT h.*, EXISTS(SELECT 1 FROM relay_connections c WHERE c.host_id=h.host_id AND c.last_seen > now() - interval '45 seconds') AS online FROM relay_hosts h WHERE account_id=$1 AND NOT revoked ORDER BY created_at",
+      "SELECT h.*, EXISTS(SELECT 1 FROM relay_connections c WHERE c.host_id=h.host_id AND c.last_seen > now() - interval '45 seconds') AS online FROM relay_hosts h WHERE account_id=$1 AND NOT revoked AND ready ORDER BY created_at",
       [accountId]
     );
     return hostRowSchema.array().parse(result.rows);
@@ -130,8 +151,19 @@ export class RelayRegistry {
       hostId: string;
       label: string;
       publicKey: HostPublicKey;
+      ingressProvider?: "frp" | "cloudflare";
+      ready?: boolean;
     }
   ): Promise<string> {
+    if (input.ingressProvider === "cloudflare") {
+      await client.query("SELECT pg_advisory_xact_lock(17475, 3)");
+      const count = await client.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM relay_hosts WHERE ingress_provider='cloudflare'"
+      );
+      if ((count.rows[0]?.count ?? 0) >= this.#maxCloudflareTunnels) {
+        throw new RelayRegistryError("capacity");
+      }
+    }
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
       [input.accountId]
@@ -145,13 +177,15 @@ export class RelayRegistry {
     }
     const hostname = `h-${input.hostId.replaceAll("-", "")}.${this.#hostsDomain}`;
     const inserted = await client.query(
-      "INSERT INTO relay_hosts(host_id,account_id,label,public_key,hostname) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING host_id",
+      "INSERT INTO relay_hosts(host_id,account_id,label,public_key,hostname,ingress_provider,ready) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING host_id",
       [
         input.hostId,
         input.accountId,
         input.label,
         JSON.stringify(hostPublicKeySchema.parse(input.publicKey)),
         hostname,
+        input.ingressProvider ?? "frp",
+        input.ready ?? true,
       ]
     );
     if (inserted.rowCount !== 1) {
@@ -174,19 +208,40 @@ export class RelayRegistry {
     }
   }
 
-  async revokeHost(accountId: string, hostId: string): Promise<void> {
-    await this.transaction(async (client) => {
+  async revokeHost(
+    accountId: string,
+    hostId: string
+  ): Promise<{ hostname: string; ingressProvider: "frp" | "cloudflare" }> {
+    return await this.transaction(async (client) => {
       const result = await client.query(
-        "UPDATE relay_hosts SET revoked=TRUE WHERE host_id=$1 AND account_id=$2 RETURNING host_id",
+        'UPDATE relay_hosts SET revoked=TRUE,ready=FALSE WHERE host_id=$1 AND account_id=$2 RETURNING hostname,ingress_provider AS "ingressProvider"',
         [hostId, accountId]
       );
-      if (result.rowCount !== 1) {
+      const host = z
+        .object({
+          hostname: z.string(),
+          ingressProvider: z.enum(["frp", "cloudflare"]),
+        })
+        .safeParse(result.rows[0]);
+      if (!host.success) {
         throw new RelayRegistryError("host_not_found");
       }
       await client.query("DELETE FROM relay_connections WHERE host_id=$1", [
         hostId,
       ]);
+      await client.query(
+        "UPDATE relay_enrollments SET status='cancelled',credential_envelope=NULL WHERE host_id=$1 AND status IN ('pending','provisioning','approved','complete')",
+        [hostId]
+      );
+      return host.data;
     });
+  }
+
+  async forgetRevokedHost(accountId: string, hostId: string): Promise<void> {
+    await this.pool.query(
+      "DELETE FROM relay_hosts WHERE host_id=$1 AND account_id=$2 AND revoked",
+      [hostId, accountId]
+    );
   }
 
   async admit(hostId: string, runId: string): Promise<void> {
@@ -196,7 +251,7 @@ export class RelayRegistry {
         "DELETE FROM relay_connections WHERE last_seen < now() - interval '45 seconds'"
       );
       const host = await client.query(
-        "SELECT host_id FROM relay_hosts WHERE host_id=$1 AND NOT revoked AND client_id IS NOT NULL FOR UPDATE",
+        "SELECT host_id FROM relay_hosts WHERE host_id=$1 AND NOT revoked AND ready AND client_id IS NOT NULL FOR UPDATE",
         [hostId]
       );
       if (host.rowCount !== 1) {
@@ -225,7 +280,7 @@ export class RelayRegistry {
   async connection(runId: string, touch = false): Promise<TunnelHost | null> {
     const result = await this.pool.query(
       `SELECT h.* FROM relay_connections c JOIN relay_hosts h USING(host_id)
-      WHERE c.run_id=$1 AND NOT h.revoked AND c.last_seen > now() - interval '45 seconds'`,
+      WHERE c.run_id=$1 AND NOT h.revoked AND h.ready AND c.last_seen > now() - interval '45 seconds'`,
       [runId]
     );
     const raw = result.rows[0];

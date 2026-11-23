@@ -49,4 +49,29 @@ describe("pinned relay connection", () => {
       ).toThrow();
     }
   });
+
+  test("validates Cloudflare connections against the exact pinned host", () => {
+    const cloudflareConnection = {
+      hostId,
+      hostname: `h-${hostId.replaceAll("-", "")}.${operator.hostsDomain}`,
+      provider: "cloudflare" as const,
+      tunnelId: crypto.randomUUID(),
+      tunnelToken: "host-scoped-tunnel-token",
+    };
+    expect(
+      validateRelayConnection(cloudflareConnection, operator, hostId)
+    ).toEqual(cloudflareConnection);
+    for (const override of [
+      { hostId: crypto.randomUUID() },
+      { hostname: "another.hosts.example.net" },
+    ]) {
+      expect(() =>
+        validateRelayConnection(
+          { ...cloudflareConnection, ...override },
+          operator,
+          hostId
+        )
+      ).toThrow();
+    }
+  });
 });

@@ -1,19 +1,25 @@
 # Central connection infrastructure
 
-This deployment belongs on the operator's VPS. It runs HAProxy, Caddy, frps,
-the relay account application, and PostgreSQL. **Do not run Chorus Serve,
-OpenCode, workspace databases, or user repositories here.**
+This deployment belongs on the operator's VPS. It runs the relay account
+application and PostgreSQL. Existing frp deployments also run HAProxy, Caddy,
+and frps here. **Do not run Chorus Serve, OpenCode, workspace databases, or user
+repositories here.**
 
 The host images in the root Dockerfile belong on user machines. They are not
-relay images. Central Caddy owns only the account and tunnel-control TLS keys;
-user HTTPS is passed by SNI to frps and terminates on each user's host.
+relay images. For frp, central Caddy owns account and tunnel-control TLS keys;
+user HTTPS is passed by SNI to frps and terminates on each user's host. With
+Cloudflare ingress, the user's `cloudflared` connects directly to Cloudflare, so
+the relay VPS does not carry that user's workspace traffic.
 
 ## Status
 
 Implementation is in progress. This is not yet a public deployment quickstart.
-Real frp routing, CA provisioning/renewal, actual tunnel load, provider callbacks,
-operational cleanup and mobile acceptance remain release gates. Do not open
-public registration before these and the security assessment pass.
+Cloudflare tunnel and DNS provisioning, shared provider limits, and host-side
+`cloudflared` supervision are implemented. Remote browser pairing, binary
+packaging, real Cloudflare acceptance, tunnel readiness under failure, mobile
+acceptance and the security assessment remain release gates. Do not open public
+registration before these pass. Existing frp routing and CA renewal also remain
+release gates for frp deployments.
 
 ### PostgreSQL qualification
 
@@ -39,6 +45,26 @@ Use the example environment with real operator-owned domains, a dedicated
 database role, Google/GitHub OAuth applications (callbacks under
 `/api/auth/callback/google` and `/api/auth/callback/github`), and Turnstile keys
 restricted to the account hostname. Never commit the resulting environment.
+
+To select Cloudflare-managed host ingress, set
+`RELAY_INGRESS_PROVIDER=cloudflare`, `RELAY_CLOUDFLARE_API_TOKEN`,
+`RELAY_CLOUDFLARE_ACCOUNT_ID`, `RELAY_CLOUDFLARE_ZONE_ID`, and
+`RELAY_CLOUDFLARE_ZONE_DOMAIN`. The token needs only Cloudflare Tunnel Write
+for the chosen account and DNS Write for the chosen zone. The implementation
+creates one remotely managed tunnel and one tagged, proxied CNAME per enrolled
+host, and removes both when the owner removes that host. Sleeping or paused hosts
+keep their allocation so they can resume without reprovisioning. [Tunnel API
+permissions](https://developers.cloudflare.com/api/resources/zero_trust/subresources/tunnels/subresources/cloudflared/methods/create/)
+· [DNS API permissions](https://developers.cloudflare.com/api/resources/dns/subresources/records/methods/create/)
+
+The default `RELAY_MAX_CLOUDFLARE_TUNNELS=150` is intentionally below the
+included 1,000-tunnel account limit and leaves DNS capacity for other records on
+a newly created Free zone (200 records). Set it to the remaining record budget
+for the actual host zone after checking its plan and current usage; a full zone
+rejects new host DNS records. The cap counts active, provisioning, and cleanup
+reservations, so a failed cleanup does not silently spend capacity twice.
+[Tunnel capacity](https://developers.cloudflare.com/tunnel/features/tunnels-for-platforms/)
+· [DNS record quotas](https://developers.cloudflare.com/dns/manage-dns-records/)
 
 The account and connect domains and `*.RELAY_HOSTS_DOMAIN` resolve to the relay.
 Use a separate registered domain for user hostnames. Obtain enough certificate

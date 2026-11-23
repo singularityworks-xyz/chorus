@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
+import { RelayEnrollment } from "../enrollment/service";
 import { RELAY_RATE_POLICIES } from "../rate-limit/policies";
 import { PostgresRelayRateBucketStore } from "../rate-limit/postgres-store";
 import { SharedRelayRateLimiter } from "../rate-limit/shared";
@@ -260,6 +261,80 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     expect(await registry.listHosts(account.id)).toHaveLength(1);
   }, 20_000);
 
+  test("retries Cloudflare provisioning safely and revokes its delivered credential", async () => {
+    const { registry, relay, publicKey, owner, config } = database();
+    const account = await owner();
+    const hostId = crypto.randomUUID();
+    let attempts = 0;
+    let removals = 0;
+    const cloudflareEnrollment = new RelayEnrollment(registry, relay, config, {
+      provision(input) {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error("temporary provider outage");
+        }
+        return Promise.resolve({
+          ...input,
+          tunnelId: crypto.randomUUID(),
+          tunnelToken: "private-tunnel-token",
+        });
+      },
+      remove() {
+        removals += 1;
+        return Promise.resolve();
+      },
+    });
+    const request = await cloudflareEnrollment.begin({
+      hostId,
+      label: "Cloudflare host",
+      publicKey,
+      originPort: 2080,
+    });
+    const poll = {
+      enrollmentId: request.enrollmentId,
+      pollSecret: request.pollSecret,
+    };
+
+    await expect(
+      cloudflareEnrollment.approve(
+        request.enrollmentId,
+        account.id,
+        account.headers
+      )
+    ).rejects.toThrow("temporary provider outage");
+    expect(
+      (await cloudflareEnrollment.describe(request.enrollmentId)).status
+    ).toBe("provisioning");
+    await cloudflareEnrollment.approve(
+      request.enrollmentId,
+      account.id,
+      account.headers
+    );
+    const approved = await cloudflareEnrollment.poll(poll);
+    if (approved.status !== "approved") {
+      throw new Error("Cloudflare enrollment was not approved");
+    }
+    expect(approved.connection).toMatchObject({
+      hostId,
+      hostname: `h-${hostId.replaceAll("-", "")}.${config.hostsDomain}`,
+      provider: "cloudflare",
+      tunnelToken: "private-tunnel-token",
+    });
+    expect(attempts).toBe(2);
+    const envelope = await registry.pool.query<{ value: string }>(
+      "SELECT credential_envelope AS value FROM relay_enrollments WHERE enrollment_id=$1",
+      [request.enrollmentId]
+    );
+    expect(envelope.rows[0]?.value).not.toContain("private-tunnel-token");
+
+    await cloudflareEnrollment.revokeHost(account.id, hostId);
+    expect(removals).toBe(1);
+    expect(await registry.findHost(hostId)).toBeNull();
+    await expect(cloudflareEnrollment.poll(poll)).rejects.toThrow(
+      "invalid_enrollment"
+    );
+  }, 20_000);
+
   test("delivers a real PostgreSQL-backed machine grant once and rejects replay after revocation", async () => {
     const { registry, relay, enrollment, publicKey, owner, config } =
       database();
@@ -283,12 +358,16 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     if (approved.status !== "approved") {
       throw new Error("enrollment not approved");
     }
+    const approvedConnection = approved.connection;
+    if (!("clientSecret" in approvedConnection)) {
+      throw new Error("the frp fixture returned a non-frp connection");
+    }
     const envelope = await registry.pool.query<{ credential_envelope: string }>(
       "SELECT credential_envelope FROM relay_enrollments WHERE enrollment_id=$1",
       [request.enrollmentId]
     );
     expect(envelope.rows[0]?.credential_envelope).not.toContain(
-      approved.connection.clientSecret
+      approvedConnection.clientSecret
     );
     const tokenRequest = () =>
       relay.auth.handler(
@@ -296,7 +375,7 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
           method: "POST",
           headers: {
             "content-type": "application/x-www-form-urlencoded",
-            authorization: `Basic ${Buffer.from(`${approved.connection.clientId}:${approved.connection.clientSecret}`).toString("base64")}`,
+            authorization: `Basic ${Buffer.from(`${approvedConnection.clientId}:${approvedConnection.clientSecret}`).toString("base64")}`,
           },
           body: new URLSearchParams({
             grant_type: "client_credentials",
@@ -344,7 +423,7 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     expect(await registry.connection(run)).toBeNull();
     await relay.disableMachineClient(
       account.headers,
-      approved.connection.clientId
+      approvedConnection.clientId
     );
     expect((await tokenRequest()).status).toBeGreaterThanOrEqual(400);
   }, 20_000);

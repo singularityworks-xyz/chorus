@@ -18,10 +18,11 @@ XDG roots. Mount registered repositories
 separately. Unmanaged deployments supply `CHORUS_TOKEN` through a protected
 deployment secret. Managed native releases use the private entry described below.
 
-This is packaging groundwork, **not a deployable relay quickstart yet**. Enrollment,
-remote device sessions, routing configuration and settings are implemented;
-native transport, certificate and browser acceptance remain required.
-Do not publish engine ports or reuse a wildcard TLS private key across hosts.
+This is packaging groundwork, **not a deployable relay quickstart yet**. Cloudflare
+API provisioning and the native `cloudflared` supervisor are implemented, but
+release artifacts, remote browser pairing, certificate and mobile acceptance
+remain required. Do not publish engine ports or reuse a wildcard TLS private key
+across hosts.
 
 ## Container qualification
 
@@ -60,6 +61,7 @@ definition. This is not an end-user configuration screen:
     "tunnelOrigin": "https://connect.operator.example",
     "hostsDomain": "hosts.operator-example.net"
   },
+  "ingressProvider": "frp",
   "binaryDirectory": "/opt/chorus/connectors",
   "webPort": 3000,
   "httpsPort": 2443,
@@ -74,6 +76,17 @@ Windows) and an installer-owned `manifest.json` with `platform`, `arch`, and
 release provenance and ship reviewed hashes; generating a manifest from arbitrary
 downloaded executables is not a trust mechanism. No runtime download occurs.
 
+For a Cloudflare deployment, set `ingressProvider` to `cloudflare` in the
+installation definition and match it to `RELAY_INGRESS_PROVIDER` on the relay.
+Cloudflare-managed hosts also require the official `cloudflared` executable and
+`cloudflared: {version: "2025.4.0", sha256: <reviewed digest>}` in the manifest.
+The installed version must be 2025.4.0 or newer for token-file support. The
+current native release packaging does not yet ship this optional binary, so the
+host preflight rejects a Cloudflare installation until the release pipeline does.
+`cloudflared` connects outbound on UDP or TCP port 7844; no inbound host port is
+needed. The connector writes its tunnel token to a private file and runs with
+automatic updates disabled so release verification stays in control.
+
 The vault, wrapping key, journal and Caddy certificate storage stay under the
 user's private `DATA_DIR/host`. Active frpc configuration contains its scoped
 machine credential and is private; normal stop removes that file. Children get
@@ -85,10 +98,10 @@ tunnel listener was started; real transport and certificate acceptance remain op
 
 In Settings → Devices → Internet access, the user names and approves their
 computer with a Google/GitHub account, compares its signing fingerprint and waits
-for verified HTTPS readiness. They copy the public address to the phone and enter
-a one-time device code generated on the host. Pause/resume persists locally;
-individual browser access can be revoked independently. The laptop must stay
-awake. Moving the workspace to another host is not implemented yet.
+for verified HTTPS readiness. QR/manual browser pairing is still being built;
+the current local device-code screen does not yet authorize a remote browser.
+Pause/resume persists locally. The laptop must stay awake. Moving the workspace
+to another host is not implemented yet.
 
 ## Local entry in managed native releases
 

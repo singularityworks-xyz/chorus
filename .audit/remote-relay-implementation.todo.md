@@ -17,17 +17,17 @@
 ## Phase C: Run the loop
 
 - [x] 1. Lock down the managed host gateway and keep legacy frp behavior. Focused auth and route tests pass; Caddy binary adaptation and HTTPS acceptance remain for staging.
-- [ ] 2. Add durable Cloudflare provisioning, DNS quota reservation, and cleanup.
-- [ ] 3. Run cloudflared safely and verify public readiness.
+- [x] 2. Add durable Cloudflare provisioning, DNS quota reservation, and cleanup. Provider operations are deterministic and retryable; real Cloudflare API and zone quota acceptance remain for staging.
+- [x] 3. Run cloudflared safely and verify public readiness. Connector selection, binary integrity checks, private token files, and public-host probing are implemented; release packaging and outbound 7844 acceptance remain release gates.
 - [ ] 4. Implement one QR/manual pairing protocol with idempotent session issuance.
 - [ ] 5. Add the account portal pairing and machine UI.
 - [ ] 6. Fix live-board identity, reconnect, and abuse budgets.
 - [ ] 7. Add packaging, operations, staging checks, and pilot controls.
-- [ ] Verify each unit before moving to the next.
+- [x] Verify gateway, provider, and connector code units before continuing. Focused tests, `bun run check`, and `bun run check-types` pass; PostgreSQL integration cases were skipped because `CHORUS_TEST_POSTGRES_URL` is unset.
 
 ## Phase D: Keep the audit trail
 
-- [ ] Record important decisions, changes, and verification results in `.audit/remote-relay-implementation.tsv`.
+- [x] Record important decisions, changes, and verification results in `.audit/remote-relay-implementation.tsv`.
 - [ ] Audit the log against the current Codex session before handoff.
 - [ ] Get an independent review of the trail and implementation before calling the work complete.
 

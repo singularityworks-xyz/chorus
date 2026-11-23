@@ -22,15 +22,18 @@ export class HostEnrollmentClient {
   readonly #operator: RelayOperatorConfig;
   readonly #vault: HostVault;
   readonly #signal: AbortSignal | undefined;
+  readonly #originPort: number;
 
   constructor(
     operator: RelayOperatorConfig,
     vault: HostVault,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    originPort = 2080
   ) {
     this.#operator = relayOperatorConfigSchema.parse(operator);
     this.#vault = vault;
     this.#signal = signal;
+    this.#originPort = z.number().int().min(1).max(65_535).parse(originPort);
   }
 
   challenge() {
@@ -48,6 +51,7 @@ export class HostEnrollmentClient {
     const payload = {
       ...this.#vault.identity(),
       label: z.string().trim().min(1).max(80).parse(label),
+      originPort: this.#originPort,
     };
     const challenge = relayEnrollmentChallengeSchema.parse(
       await this.#post("/v1/enrollments", payload)

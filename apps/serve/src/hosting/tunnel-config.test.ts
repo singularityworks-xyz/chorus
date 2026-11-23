@@ -73,4 +73,19 @@ describe("verified TLS tunnel configuration", () => {
       })
     ).toThrow();
   });
+
+  test("does not convert Cloudflare credentials into frp configuration", () => {
+    expect(() =>
+      createTunnelConfig(
+        {
+          hostId: crypto.randomUUID(),
+          hostname: "h-one.hosts.example.net",
+          provider: "cloudflare",
+          tunnelId: crypto.randomUUID(),
+          tunnelToken: "host-scoped-token",
+        },
+        { caFile: "/roots.pem", httpsPort: 2443, acmePort: 2080 }
+      )
+    ).toThrow("do not use frp configuration");
+  });
 });

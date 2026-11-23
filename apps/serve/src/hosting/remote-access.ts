@@ -18,6 +18,7 @@ const portSchema = z.number().int().min(1).max(65_535);
 const installationSchema = z.strictObject({
   operator: relayOperatorConfigSchema,
   binaryDirectory: z.string().min(1).refine(isAbsolute),
+  ingressProvider: z.enum(["cloudflare", "frp"]).default("frp"),
   webPort: portSchema.default(3000),
   httpsPort: portSchema.default(2443),
   acmePort: portSchema.default(2080),
@@ -53,7 +54,8 @@ export class HostRemoteAccess {
         ? new HostEnrollmentClient(
             installation.operator,
             vault,
-            this.#shutdown.signal
+            this.#shutdown.signal,
+            installation.acmePort
           )
         : null;
   }
@@ -87,7 +89,9 @@ export class HostRemoteAccess {
       if (new Set(ports).size !== ports.length) {
         throw new Error("conflicting host listener ports");
       }
-      await verifiedConnectorBinaries(installation.binaryDirectory);
+      await verifiedConnectorBinaries(installation.binaryDirectory, {
+        ingressProvider: installation.ingressProvider,
+      });
       const directory = join(options.dataDir, "host");
       vault = await HostVault.open(directory);
       const saved = vault.connection();

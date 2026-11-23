@@ -122,7 +122,13 @@ async function showEnrollment(): Promise<void> {
     .join("");
   element("enrollment").hidden = false;
   button("approve").disabled =
-    info.status !== "pending" || info.expiresAt <= Date.now();
+    !["pending", "provisioning"].includes(info.status) ||
+    info.expiresAt <= Date.now();
+  if (info.status === "provisioning") {
+    button("approve").textContent = "Retry tunnel setup";
+    element("status").textContent =
+      "Cloudflare is preparing this host. You can retry if setup is delayed.";
+  }
   button("approve").onclick = async () => {
     button("approve").disabled = true;
     try {

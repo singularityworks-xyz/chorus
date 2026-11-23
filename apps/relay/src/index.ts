@@ -22,6 +22,11 @@ const auth = createRelayAuth(authPool, config);
 const registry = new RelayRegistry(registryPool, config);
 await registryPool.query("SELECT 1 FROM relay_hosts LIMIT 1");
 const enrollment = new RelayEnrollment(registry, auth, config);
+const provisioningTimer = setInterval(() => {
+  enrollment.reconcileCloudflareProvisioning().catch(() => undefined);
+}, 15_000);
+provisioningTimer.unref();
+enrollment.reconcileCloudflareProvisioning().catch(() => undefined);
 const app = createRelayApp({ auth, registry, enrollment, config }).listen({
   hostname: "127.0.0.1",
   port: 8081,
@@ -37,6 +42,7 @@ async function stop() {
     return;
   }
   stopping = true;
+  clearInterval(provisioningTimer);
   const deadline = setTimeout(() => process.exit(1), 5000);
   await Promise.all([app.stop(), plugin.stop()]);
   await Promise.all([authPool.end(), registryPool.end()]);
