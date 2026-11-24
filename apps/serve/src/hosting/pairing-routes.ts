@@ -44,7 +44,7 @@ function readAttemptCookie(header: string | null): string | null {
 }
 
 function attemptCookie(value: string): string {
-  return `${ATTEMPT_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${ATTEMPT_TTL_SECONDS}`;
+  return `${ATTEMPT_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${ATTEMPT_TTL_SECONDS}`;
 }
 
 function pairingPage(nonce: string): Response {
@@ -143,7 +143,7 @@ export function createHostPairingRoutes(options: {
     })
     .post("/auth/pairing/redeem", async ({ request, server, set }) => {
       set.headers["cache-control"] = "no-store";
-      if (!options.remote.acceptsPairingRequest(request)) {
+      if (!options.remote.acceptsPairingRequest(request, false)) {
         set.status = 404;
         return { code: "pairing_unavailable" };
       }

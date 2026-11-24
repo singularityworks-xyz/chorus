@@ -83,6 +83,7 @@ describe("remote browser pairing routes", () => {
       expect(page.headers.get("referrer-policy")).toBe("no-referrer");
       expect(await page.text()).toContain("history.replaceState");
       const setCookie = page.headers.get("set-cookie") ?? "";
+      expect(setCookie).toContain("SameSite=Lax");
       const attempt = setCookie.match(ATTEMPT_COOKIE_PATTERN)?.[1];
       expect(attempt).toBeDefined();
       if (!attempt) {
@@ -91,6 +92,9 @@ describe("remote browser pairing routes", () => {
 
       const intentId = crypto.randomUUID();
       const cookie = `__Host-chorus_pair_attempt=${attempt}`;
+      const missingOrigin = pairingRequest(cookie, intentId);
+      missingOrigin.headers.delete("origin");
+      expect((await app.handle(missingOrigin)).status).toBe(404);
       const first = await app.handle(pairingRequest(cookie, intentId));
       expect(first.status).toBe(409);
       expect(registry.list()).toHaveLength(10);

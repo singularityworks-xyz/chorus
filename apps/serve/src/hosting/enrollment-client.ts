@@ -165,7 +165,9 @@ export class HostEnrollmentClient {
     relayHostPairingCompleteResultSchema.parse(
       await this.#hostPost("/v1/hosts/pairing/complete", request)
     );
-    this.#vault.clearPairingIntent();
+    if (this.#vault.pairingIntent()?.intentId === request.intentId) {
+      this.#vault.clearPairingIntent();
+    }
   }
 
   #pairingDisplay(intent: NonNullable<ReturnType<HostVault["pairingIntent"]>>) {
