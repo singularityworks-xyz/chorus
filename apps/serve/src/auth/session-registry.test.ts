@@ -62,6 +62,13 @@ describe("revocable host sessions", () => {
       registry = new SessionRegistry(store.meta, secret, () => now);
       expect(registry.issuePairingSession(request)).toEqual(first);
       expect(registry.list()).toHaveLength(1);
+      const local = registry.issue(request.expiresAt, "Local browser");
+      registry.revokePairingSessions();
+      expect(registry.verify(first.credential)).toBeNull();
+      expect(registry.verify(local.credential)?.deviceId).toBe(local.deviceId);
+      expect(() => registry.issuePairingSession(request)).toThrow(
+        PairingSessionConflictError
+      );
     } finally {
       await store.close();
       if (resolve(root).startsWith(`${resolve(tmpdir())}${sep}`)) {

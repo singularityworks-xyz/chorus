@@ -1,5 +1,8 @@
 import type { HostPublicKey } from "@chorus/contracts";
-import { hostPublicKeySchema } from "@chorus/contracts";
+import {
+  hostPublicKeySchema,
+  relayDirectoryStateSchema,
+} from "@chorus/contracts";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import type { TunnelHost } from "../tunnel/policy";
@@ -83,6 +86,7 @@ CREATE INDEX IF NOT EXISTS relay_rate_limit_buckets_expiry ON relay_rate_limit_b
 ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS ingress_provider TEXT NOT NULL DEFAULT 'frp';
 ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS ready BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS cloudflare_seen_at TIMESTAMPTZ;
+ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS cloudflare_status TEXT;
 ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS cleanup_after TIMESTAMPTZ NOT NULL DEFAULT now();
 CREATE INDEX IF NOT EXISTS relay_hosts_cleanup ON relay_hosts(cleanup_after) WHERE revoked AND ingress_provider='cloudflare';
 ALTER TABLE relay_hosts DROP CONSTRAINT IF EXISTS relay_hosts_ingress_provider_check;
@@ -166,16 +170,33 @@ export class RelayRegistry {
     }
   }
 
-  async listHosts(accountId: string): Promise<RelayHost[]> {
+  async listHosts(accountId: string) {
     const result = await this.pool.query(
-      `SELECT h.*, CASE WHEN h.ingress_provider='cloudflare'
-        THEN COALESCE(h.cloudflare_seen_at > now() - interval '75 seconds', FALSE)
-        ELSE EXISTS(SELECT 1 FROM relay_connections c WHERE c.host_id=h.host_id AND c.last_seen > now() - interval '45 seconds')
-       END AS online
-       FROM relay_hosts h WHERE account_id=$1 AND NOT revoked AND ready ORDER BY created_at`,
+      `SELECT h.*, CASE
+        WHEN h.revoked THEN 'removing'
+        WHEN NOT h.ready THEN 'setting_up'
+        WHEN h.ingress_provider='cloudflare' AND h.cloudflare_status='paused' THEN 'paused'
+        WHEN h.ingress_provider='cloudflare'
+          AND COALESCE(h.cloudflare_status, 'connected')='connected'
+          AND h.cloudflare_seen_at > now() - interval '75 seconds' THEN 'connected'
+        WHEN h.ingress_provider='frp'
+          AND c.last_seen > now() - interval '45 seconds' THEN 'connected'
+        ELSE 'offline'
+       END AS state,
+       CASE WHEN h.ingress_provider='cloudflare' THEN h.cloudflare_seen_at ELSE c.last_seen END AS "lastSeenAt"
+       FROM relay_hosts h LEFT JOIN relay_connections c USING(host_id)
+       WHERE h.account_id=$1 AND (h.ingress_provider='cloudflare' OR (NOT h.revoked AND h.ready))
+       ORDER BY h.created_at`,
       [accountId]
     );
-    return hostRowSchema.array().parse(result.rows);
+    return hostRowSchema
+      .extend({
+        state: relayDirectoryStateSchema,
+        lastSeenAt: z.date().nullable(),
+      })
+      .array()
+      .parse(result.rows)
+      .map((host) => ({ ...host, online: host.state === "connected" }));
   }
 
   async findHost(hostId: string): Promise<RelayHost | null> {
@@ -280,10 +301,18 @@ export class RelayRegistry {
   }
 
   async forgetRevokedHost(accountId: string, hostId: string): Promise<void> {
-    await this.pool.query(
-      "DELETE FROM relay_hosts WHERE host_id=$1 AND account_id=$2 AND revoked",
-      [hostId, accountId]
-    );
+    await this.transaction(async (client) => {
+      const removed = await client.query(
+        "DELETE FROM relay_hosts WHERE host_id=$1 AND account_id=$2 AND revoked",
+        [hostId, accountId]
+      );
+      if (removed.rowCount === 1) {
+        await client.query(
+          "DELETE FROM relay_enrollments WHERE host_id=$1 AND status='cancelled'",
+          [hostId]
+        );
+      }
+    });
   }
 
   async admit(hostId: string, runId: string): Promise<void> {

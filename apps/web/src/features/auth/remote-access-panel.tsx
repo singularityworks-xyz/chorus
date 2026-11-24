@@ -261,7 +261,10 @@ function EnrollmentControls({
       <p className="text-white/65">Waiting for the relay to finish setup.</p>
     );
   }
-  if (data.availability !== "available" || data.enrolled) {
+  if (
+    data.availability !== "available" ||
+    (data.enrolled && data.state !== "revoked")
+  ) {
     return null;
   }
   return (
@@ -346,7 +349,7 @@ function RemoteConnectionControls({
           pairing={data.pairing}
         />
       ) : null}
-      {data.enrolled ? (
+      {data.enrolled && data.state !== "revoked" ? (
         <button
           className="min-h-11 rounded-md border border-white/12 px-3 py-2 text-white/75 disabled:opacity-50"
           disabled={busy}

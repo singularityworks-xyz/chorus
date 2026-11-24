@@ -76,6 +76,17 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     expect(buckets.rows).toHaveLength(1);
     expect(buckets.rows[0]?.bucket_key).toMatch(BUCKET_KEY_PATTERN);
     expect(buckets.rows[0]?.bucket_key).not.toContain("verified-account");
+    await registry.pool.query(
+      "UPDATE relay_rate_limit_buckets SET tokens=0,updated_at=now()-interval '5 minutes'"
+    );
+    expect(
+      (
+        await secondWorker.consume(
+          RELAY_RATE_POLICIES.hostApprovalAccount,
+          "verified-account"
+        )
+      ).allowed
+    ).toBe(true);
   }, 20_000);
   afterAll(async () => {
     await fixture?.close();
@@ -288,6 +299,9 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
       },
       remove() {
         removals += 1;
+        if (removals === 1) {
+          throw new Error("temporary cleanup outage");
+        }
         return Promise.resolve();
       },
     });
@@ -334,8 +348,16 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     );
     expect(envelope.rows[0]?.value).not.toContain("private-tunnel-token");
 
-    await cloudflareEnrollment.revokeHost(account.id, hostId);
-    expect(removals).toBe(1);
+    await expect(
+      cloudflareEnrollment.revokeHost(account.id, hostId)
+    ).rejects.toThrow("temporary cleanup outage");
+    expect((await registry.listHosts(account.id))[0]?.state).toBe("removing");
+    await registry.pool.query(
+      "UPDATE relay_hosts SET cleanup_after=now() WHERE host_id=$1",
+      [hostId]
+    );
+    await cloudflareEnrollment.reconcileCloudflareProvisioning();
+    expect(removals).toBe(2);
     expect(await registry.findHost(hostId)).toBeNull();
     await expect(cloudflareEnrollment.poll(poll)).rejects.toThrow(
       "invalid_enrollment"

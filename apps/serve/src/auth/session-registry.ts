@@ -209,6 +209,17 @@ export class SessionRegistry {
     return true;
   }
 
+  revokePairingSessions(): void {
+    this.#store.transaction(() => {
+      for (const [, raw] of this.#store.entriesWithPrefix(
+        this.#pairingReceiptPrefix
+      )) {
+        const receipt = pairingReceiptSchema.parse(JSON.parse(raw));
+        this.revokeDevice(receipt.deviceId);
+      }
+    });
+  }
+
   prune(): void {
     const active = new Set<string>();
     for (const [key, raw] of this.#store.entriesWithPrefix(SESSION_PREFIX)) {

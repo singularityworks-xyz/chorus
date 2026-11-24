@@ -131,6 +131,18 @@ async function showEnrollment(): Promise<void> {
 let directorySignature = "";
 let disconnecting = false;
 
+const DIRECTORY_LABELS = {
+  connected: "Connected",
+  offline: "Offline",
+  setting_up: "Setting up",
+  paused: "Internet access paused",
+  removing: "Removing access",
+};
+const LAST_SEEN = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
 function renderHosts(
   hosts: z.infer<typeof relayHostListSchema>["hosts"]
 ): void {
@@ -155,9 +167,10 @@ function renderHosts(
     row.append(title);
     const detail = document.createElement("p");
     detail.className = host.online ? "host-online" : "";
-    detail.textContent = host.online
-      ? "Connected"
-      : "Offline — keep this host on to connect";
+    detail.textContent = DIRECTORY_LABELS[host.state];
+    if (host.state === "offline" && host.lastSeenAt) {
+      detail.textContent += ` · Last seen ${LAST_SEEN.format(host.lastSeenAt)}`;
+    }
     row.append(detail);
     if (host.online) {
       const link = document.createElement("a");
@@ -191,7 +204,9 @@ function renderHosts(
         disconnecting = false;
       }
     };
-    row.append(revoke);
+    if (host.state !== "removing") {
+      row.append(revoke);
+    }
     list.append(row);
   }
 }

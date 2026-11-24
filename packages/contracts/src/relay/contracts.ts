@@ -130,6 +130,13 @@ export const relayEnrollmentPollResponseSchema = z.discriminatedUnion(
 export type RelayEnrollmentRequest = z.input<
   typeof relayEnrollmentRequestSchema
 >;
+export const relayDirectoryStateSchema = z.enum([
+  "connected",
+  "offline",
+  "setting_up",
+  "paused",
+  "removing",
+]);
 export const relayHostListSchema = z.strictObject({
   hosts: z.array(
     z.strictObject({
@@ -140,6 +147,8 @@ export const relayHostListSchema = z.strictObject({
         .max(253),
       label: z.string().min(1).max(80),
       online: z.boolean(),
+      state: relayDirectoryStateSchema,
+      lastSeenAt: z.number().int().positive().nullable(),
     })
   ),
 });

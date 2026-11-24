@@ -92,6 +92,7 @@ const remoteAccess = await HostRemoteAccess.open({
   dataDir: config.dataDir,
   servePort: config.port,
   isProduction,
+  resetPairingSessions: () => sessionRegistry.revokePairingSessions(),
 });
 
 const hub = new WorkspaceHub(workspaceStore, {

@@ -146,6 +146,8 @@ export function createRelayApp(options: {
           hostname: host.hostname,
           label: host.label,
           online: host.online,
+          state: host.state,
+          lastSeenAt: host.lastSeenAt?.getTime() ?? null,
         })),
       };
     })

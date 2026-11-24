@@ -102,19 +102,24 @@ export class RelayPairing {
 
   async recordPresence(input: unknown) {
     const proof = relayHostProofRequestSchema.parse(input);
-    const { ready } = parseProofPayload(
+    const { paused, ready } = parseProofPayload(
       proof.payload,
-      z.strictObject({ ready: z.boolean().default(true) })
+      z.strictObject({
+        ready: z.boolean().default(true),
+        paused: z.boolean().default(false),
+      })
     );
+    const availability = ready ? "connected" : "offline";
     const host = await this.#verifiedHost(proof, "POST", "/v1/hosts/presence");
     await this.#consume(RELAY_RATE_POLICIES.presenceHost, proof.hostId);
     await this.#registry.transaction(async (client) => {
       await this.#assertHostCurrent(client, proof.hostId, host.accountId);
       await this.#recordNonce(client, proof);
       const updated = await client.query(
-        `UPDATE relay_hosts SET cloudflare_seen_at=CASE WHEN $2 THEN now() ELSE NULL END
+        `UPDATE relay_hosts SET cloudflare_seen_at=CASE WHEN $2 THEN now() ELSE cloudflare_seen_at END,
+           cloudflare_status=$3
          WHERE host_id=$1 AND ingress_provider='cloudflare'`,
-        [proof.hostId, ready]
+        [proof.hostId, ready && !paused, paused ? "paused" : availability]
       );
       if (updated.rowCount !== 1) {
         throw new RelayPairingError();

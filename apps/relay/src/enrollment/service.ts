@@ -287,6 +287,11 @@ export class RelayEnrollment {
   }
 
   async revokeHost(accountId: string, hostId: string): Promise<void> {
+    const host = await this.#registry.revokeHost(accountId, hostId);
+    if (host.ingressProvider === "frp") {
+      await this.#registry.forgetRevokedHost(accountId, hostId);
+      return;
+    }
     const lock = await this.#lockPool.connect();
     const lockName = `chorus-cloudflare-host:${hostId}`;
     let lockHeld = false;
@@ -295,16 +300,15 @@ export class RelayEnrollment {
         lockName,
       ]);
       lockHeld = true;
-      const host = await this.#registry.revokeHost(accountId, hostId);
-      if (host.ingressProvider === "cloudflare") {
-        await this.#registry.pool.query(
-          "UPDATE relay_hosts SET cleanup_after=now()+INTERVAL '1 minute' WHERE host_id=$1 AND revoked",
-          [hostId]
-        );
-        await this.#cleanRevokedHost(accountId, hostId, host.hostname);
-      } else {
-        await this.#registry.forgetRevokedHost(accountId, hostId);
+      const current = await this.#registry.findHost(hostId);
+      if (!current?.revoked || current.account_id !== accountId) {
+        return;
       }
+      await this.#registry.pool.query(
+        "UPDATE relay_hosts SET cleanup_after=now()+INTERVAL '1 minute' WHERE host_id=$1 AND revoked",
+        [hostId]
+      );
+      await this.#cleanRevokedHost(accountId, hostId, host.hostname);
     } finally {
       if (lockHeld) {
         await lock

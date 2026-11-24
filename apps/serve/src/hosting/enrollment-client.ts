@@ -192,9 +192,9 @@ export class HostEnrollmentClient {
     }
   }
 
-  async reportPresence(ready: boolean): Promise<void> {
+  async reportPresence(ready: boolean, paused = false): Promise<void> {
     z.strictObject({ accepted: z.literal(true) }).parse(
-      await this.#hostPost("/v1/hosts/presence", { ready })
+      await this.#hostPost("/v1/hosts/presence", { ready, paused })
     );
   }
 

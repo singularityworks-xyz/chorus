@@ -35,6 +35,7 @@ export class HostRemoteAccess {
   readonly #vault: HostVault | null;
   readonly #enrollment: HostEnrollmentClient | null;
   readonly #connector: NativeHostConnector | null;
+  readonly #resetPairingSessions: () => void;
   readonly #shutdown = new AbortController();
   #error: HostRemoteStatus["error"] = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -42,18 +43,21 @@ export class HostRemoteAccess {
   #started = false;
   #nextPresenceAt = 0;
   #leaseExpiresAt = 0;
+  #leaseTimer: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
 
   private constructor(
     availability: Availability,
     installation: z.infer<typeof installationSchema> | null = null,
     vault: HostVault | null = null,
-    connector: NativeHostConnector | null = null
+    connector: NativeHostConnector | null = null,
+    resetPairingSessions: () => void = () => undefined
   ) {
     this.#availability = availability;
     this.#installation = installation;
     this.#vault = vault;
     this.#connector = connector;
+    this.#resetPairingSessions = resetPairingSessions;
     this.#enrollment =
       installation && vault
         ? new HostEnrollmentClient(
@@ -70,6 +74,7 @@ export class HostRemoteAccess {
     dataDir: string;
     servePort: number;
     isProduction: boolean;
+    resetPairingSessions?: () => void;
   }): Promise<HostRemoteAccess> {
     if (!options.installationFile) {
       return new HostRemoteAccess("unconfigured");
@@ -120,7 +125,8 @@ export class HostRemoteAccess {
         "available",
         installation,
         vault,
-        connector
+        connector,
+        options.resetPairingSessions
       );
       access.#schedule();
       return access;
@@ -156,7 +162,7 @@ export class HostRemoteAccess {
     enrolling: boolean,
     connectorState?: HostRemoteStatus["state"]
   ): HostRemoteStatus["state"] {
-    if (this.#error === "host_revoked") {
+    if (this.#error === "host_revoked" && this.#vault?.connection()) {
       return "revoked";
     }
     return enrolling ? "enrolling" : (connectorState ?? "disabled");
@@ -171,6 +177,17 @@ export class HostRemoteAccess {
     try {
       await this.#enrollment.reportPresence(ready);
       this.#leaseExpiresAt = startedAt + MANAGED_LEASE_MS;
+      clearTimeout(this.#leaseTimer);
+      this.#leaseTimer = setTimeout(
+        () => {
+          this.#leaseExpiresAt = 0;
+          this.#started = false;
+          this.#error = "relay_unreachable";
+          this.#connector?.forceKill();
+        },
+        Math.max(0, this.#leaseExpiresAt - Date.now())
+      );
+      this.#leaseTimer.unref();
       this.#error = null;
     } catch (error) {
       if (
@@ -184,6 +201,7 @@ export class HostRemoteAccess {
   }
 
   async #stopManagedConnector(): Promise<void> {
+    clearTimeout(this.#leaseTimer);
     this.#leaseExpiresAt = 0;
     this.#started = false;
     await this.#connector?.stop();
@@ -254,8 +272,16 @@ export class HostRemoteAccess {
 
   begin(label: string): Promise<void> {
     return this.#serialize(async () => {
-      if (!(this.#enrollment && this.#vault) || this.#vault.connection()) {
+      if (!(this.#enrollment && this.#vault)) {
         throw new Error("enrollment unavailable");
+      }
+      if (this.#vault.connection()) {
+        if (this.#error !== "host_revoked") {
+          throw new Error("enrollment unavailable");
+        }
+        this.#resetPairingSessions();
+        this.#vault.clearConnection();
+        this.#vault.clearEnrollment();
       }
       await this.#enrollment.begin(label);
       this.#error = null;
@@ -274,10 +300,13 @@ export class HostRemoteAccess {
       await this.#connector.stop();
       this.#started = false;
       this.#nextPresenceAt = 0;
+      clearTimeout(this.#leaseTimer);
       this.#leaseExpiresAt = 0;
       this.#error = null;
       if (!enabled && this.#installation?.ingressProvider === "cloudflare") {
-        await this.#enrollment?.reportPresence(false).catch(() => undefined);
+        await this.#enrollment
+          ?.reportPresence(false, true)
+          .catch(() => undefined);
       }
     });
   }
@@ -286,6 +315,7 @@ export class HostRemoteAccess {
     this.#closed = true;
     this.#shutdown.abort();
     clearTimeout(this.#timer);
+    clearTimeout(this.#leaseTimer);
     await this.#queue;
     await this.#connector?.stop();
     this.#vault?.close();
@@ -295,6 +325,7 @@ export class HostRemoteAccess {
     this.#closed = true;
     this.#shutdown.abort();
     clearTimeout(this.#timer);
+    clearTimeout(this.#leaseTimer);
     this.#connector?.forceKill();
   }
 
@@ -339,7 +370,7 @@ export class HostRemoteAccess {
     }
     if (!this.#started) {
       await connector.start(connection);
-      this.#started = true;
+      this.#started = !managed || Date.now() < this.#leaseExpiresAt;
     }
   }
 

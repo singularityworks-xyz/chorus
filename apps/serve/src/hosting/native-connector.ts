@@ -221,6 +221,11 @@ export class NativeHostConnector {
           error: "connector_unavailable",
           publicOrigin: null,
         };
+        this.#schedule(
+          () => this.#launch(connection, generation, attempt + 1),
+          Math.min(60_000, 2000 * 2 ** Math.min(attempt, 5)),
+          generation
+        );
       }
     }
   }
