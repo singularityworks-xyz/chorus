@@ -7,3 +7,5 @@ export const REMOTE_INGRESS_PROVIDER = {
 
 export type RemoteIngressProvider =
   (typeof REMOTE_INGRESS_PROVIDER)[keyof typeof REMOTE_INGRESS_PROVIDER];
+
+export const PAIRING_RETURN_TARGET_KEY = "chorus:remote:pairing-return-target";

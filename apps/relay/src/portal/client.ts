@@ -62,6 +62,9 @@ for (const provider of ["github", "google"]) {
             provider,
             callbackURL:
               location.origin + (pairingSignIn ? "/pair" : location.pathname),
+            ...(pairingSignIn && {
+              errorCallbackURL: `${location.origin}/pair/sign-in`,
+            }),
           }),
         }
       );
@@ -284,7 +287,10 @@ async function load(): Promise<void> {
     }
     if (!session?.user.emailVerified) {
       showSignIn();
-      element("status").textContent = "Sign in to continue.";
+      element("status").textContent =
+        pairingSignIn && new URLSearchParams(location.search).has("error")
+          ? "Sign-in did not finish. Choose a provider to continue pairing."
+          : "Sign in to continue.";
       return;
     }
     element("status").textContent =

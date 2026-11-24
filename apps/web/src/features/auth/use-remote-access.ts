@@ -31,14 +31,21 @@ export function useRemoteAccess() {
           return;
         }
         setData(next);
+        setError((current) =>
+          current ===
+          "Could not check internet access. Chorus will try again shortly."
+            ? null
+            : current
+        );
         if (next.availability === "available") {
           timer = setTimeout(refresh, 5000);
         }
       } catch {
         if (!controller.signal.aborted) {
           setError(
-            "Could not check internet access. Reopen this panel to try again."
+            "Could not check internet access. Chorus will try again shortly."
           );
+          timer = setTimeout(refresh, 5000);
         }
       }
     }

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import {
   hostPairingRedeemRequestSchema,
+  PAIRING_RETURN_TARGET_KEY,
   REMOTE_INGRESS_HEADER,
   relayHttpsOriginSchema,
 } from "@chorus/contracts";
@@ -77,6 +78,20 @@ const fragment=location.hash.slice(1);
 history.replaceState(null,"",location.pathname);
 const match=/^([0-9a-f-]{36})\\.([0-9a-f]{64})$/.exec(fragment);
 let handoff=match?{intentId:match[1],handoff:match[2]}:null;
+function returnTarget(){
+  try {
+    const key=${JSON.stringify(PAIRING_RETURN_TARGET_KEY)};
+    const saved=sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
+    const target=new URL(saved||"/",location.origin);
+    const board=target.searchParams.get("board");
+    const card=target.searchParams.get("card");
+    if(target.origin===location.origin && target.pathname==="/" && board && card){
+      return "/?"+new URLSearchParams({board,card});
+    }
+  }catch{}
+  return "/";
+}
 function showRetry(message){statusNode.textContent=message;retryButton.hidden=false;}
 async function redeem(){
   if(!handoff)return;
@@ -84,7 +99,7 @@ async function redeem(){
   retryButton.textContent="Connecting…";
   try{
     const response=await fetch("/auth/pairing/redeem",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(handoff),cache:"no-store",credentials:"same-origin",mode:"same-origin",redirect:"error"});
-    if(response.ok){statusNode.textContent="Connected. Opening Chorus…";handoff=null;location.replace("/");return;}
+    if(response.ok){statusNode.textContent="Connected. Opening Chorus…";handoff=null;location.replace(returnTarget());return;}
     if(response.status===409){showRetry("This computer has reached its 10-device limit. Remove a device in Chorus settings, then try again.");}
     else if(response.status===429){showRetry("Too many connection attempts. Wait a minute, then try again.");}
     else if(response.status===404){handoff=null;statusNode.textContent="This connection link is no longer available. Return to your account and start again.";}

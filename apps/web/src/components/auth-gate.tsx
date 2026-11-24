@@ -1,5 +1,6 @@
 "use client";
 
+import { PAIRING_RETURN_TARGET_KEY } from "@chorus/contracts";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { safeNotificationReturnTo } from "@/features/notifications/browser";
@@ -18,6 +19,15 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     setReturnTo(target);
 
     if (authExpired) {
+      try {
+        if (target === "/") {
+          sessionStorage.removeItem(PAIRING_RETURN_TARGET_KEY);
+        } else {
+          sessionStorage.setItem(PAIRING_RETURN_TARGET_KEY, target);
+        }
+      } catch {
+        // Restricted browsers can open the workspace home after pairing.
+      }
       window.location.replace(`/login?returnTo=${encodeURIComponent(target)}`);
     }
   }, [authExpired]);

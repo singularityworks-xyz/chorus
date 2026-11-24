@@ -7,6 +7,7 @@ import type { z } from "zod";
 import { button, element, json, message, PortalRequestError } from "./request";
 
 const STORAGE_KEY = "chorus:pair:continuation";
+const QR_FINGERPRINT_KEY = "chorus:pair:qr-fingerprint";
 const OPTIONS = { method: "POST" };
 type PairingInput = z.infer<typeof relayPairingContinuationInputSchema>;
 type Continuation = z.infer<typeof relayPairingContinuationSchema>;
@@ -27,8 +28,27 @@ function restoreContinuation(): Continuation | null {
 function clearContinuation(): void {
   try {
     sessionStorage.removeItem(STORAGE_KEY);
+    sessionStorage.removeItem(QR_FINGERPRINT_KEY);
   } catch {
     // An in-memory continuation can still be used in an authenticated tab.
+  }
+}
+
+async function fingerprintQr(secret: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(secret)
+  );
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+}
+
+function matchesStoredQr(fingerprint: string): boolean {
+  try {
+    return sessionStorage.getItem(QR_FINGERPRINT_KEY) === fingerprint;
+  } catch {
+    return false;
   }
 }
 
@@ -61,7 +81,6 @@ export function setupPairing(signOut: () => Promise<void>) {
   const fragment = location.hash.slice(1);
   if (fragment) {
     history.replaceState(null, "", "/pair");
-    clearContinuation();
   }
   const qr = relayPairingContinuationInputSchema.safeParse({
     method: "qr",
@@ -69,6 +88,7 @@ export function setupPairing(signOut: () => Promise<void>) {
   });
   let pending: PairingInput | null = qr.success ? qr.data : null;
   let continuation = restoreContinuation();
+  let qrFingerprint: string | null = null;
   let account: string | null = null;
   let busy = false;
   const retry = button("pair-retry");
@@ -148,6 +168,11 @@ export function setupPairing(signOut: () => Promise<void>) {
         reset.hidden = false;
         try {
           sessionStorage.setItem(STORAGE_KEY, JSON.stringify(continuation));
+          if (qrFingerprint) {
+            sessionStorage.setItem(QR_FINGERPRINT_KEY, qrFingerprint);
+          } else {
+            sessionStorage.removeItem(QR_FINGERPRINT_KEY);
+          }
         } catch {
           // Signed-in users can finish in the current page.
         }
@@ -210,13 +235,23 @@ export function setupPairing(signOut: () => Promise<void>) {
       code.focus();
       return;
     }
+    qrFingerprint = null;
     pending = input.data;
     advance();
   };
 
   return {
-    start(email: string | null) {
+    async start(email: string | null) {
       account = email;
+      if (pending?.method === "qr") {
+        qrFingerprint = await fingerprintQr(pending.secret);
+        if (continuation && matchesStoredQr(qrFingerprint)) {
+          pending = null;
+        } else {
+          clearContinuation();
+          continuation = null;
+        }
+      }
       if (pending || continuation) {
         reset.hidden = false;
         return advance();
