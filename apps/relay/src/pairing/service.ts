@@ -37,12 +37,6 @@ const hostOwnerRowSchema = z.object({
   publicKey: hostPublicKeySchema,
 });
 
-const hostStateRowSchema = z.object({
-  accountId: z.string().min(1),
-  hostname: z.string(),
-  label: z.string().min(1).max(80),
-});
-
 const HANDOFF_TTL_MS = 120_000;
 const CONTINUATION_TTL_MS = 300_000;
 const HOST_PROOF_WINDOW_MS = 60_000;
@@ -140,19 +134,7 @@ export class RelayPairing {
     );
 
     return await this.#registry.transaction(async (client) => {
-      const active = await client.query(
-        "SELECT account_id FROM relay_hosts WHERE host_id=$1 AND NOT revoked AND ready FOR UPDATE",
-        [proof.hostId]
-      );
-      const currentHost = hostStateRowSchema
-        .pick({ accountId: true })
-        .safeParse(active.rows[0]);
-      if (
-        !currentHost.success ||
-        currentHost.data.accountId !== host.accountId
-      ) {
-        throw new RelayPairingError();
-      }
+      await this.#assertHostCurrent(client, proof.hostId, host.accountId);
       await this.#recordNonce(client, proof);
 
       const qrDigest = this.#digest("qr", payload.qrSecret);
