@@ -19,7 +19,12 @@ export class PostgresRelayRateBucketStore implements RelayRateBucketStore {
     key: string,
     policy: RelayRatePolicy
   ): Promise<RelayRateDecision> {
-    const result = await this.#pool.query<{ tokens: number }>(
+    const replenished = `LEAST($2::double precision,
+      GREATEST(0::double precision, bucket.tokens) +
+      GREATEST(0::double precision,
+        EXTRACT(EPOCH FROM (statement_timestamp() - bucket.updated_at)) * 1000
+      ) * $2::double precision / $3::double precision)`;
+    const result = await this.#pool.query(
       `INSERT INTO relay_rate_limit_buckets AS bucket
         (bucket_key, tokens, updated_at, expires_at)
        VALUES (
@@ -29,37 +34,23 @@ export class PostgresRelayRateBucketStore implements RelayRateBucketStore {
          statement_timestamp() + ($3::double precision * 3 * INTERVAL '1 millisecond')
        )
        ON CONFLICT (bucket_key) DO UPDATE SET
-         tokens = GREATEST(
-           -1::double precision,
-           LEAST(
-             $2::double precision,
-             bucket.tokens + GREATEST(
-               0::double precision,
-               EXTRACT(EPOCH FROM (statement_timestamp() - bucket.updated_at)) * 1000
-             ) * $2::double precision / $3::double precision
-           ) - 1::double precision
-         ),
-         updated_at = statement_timestamp(),
-         expires_at = statement_timestamp() + ($3::double precision * 3 * INTERVAL '1 millisecond')
-       RETURNING tokens`,
+         tokens = (${replenished}) - 1,
+         updated_at = GREATEST(bucket.updated_at, statement_timestamp()),
+         expires_at = GREATEST(bucket.expires_at, statement_timestamp() + ($3::double precision * 3 * INTERVAL '1 millisecond'))
+       WHERE (${replenished}) >= 1
+       RETURNING bucket_key`,
       [key, policy.capacity, policy.refillIntervalMs]
     );
-    const tokens = result.rows[0]?.tokens;
-    if (typeof tokens !== "number" || !Number.isFinite(tokens)) {
-      throw new Error("rate limit storage returned an invalid token count");
-    }
     await this.#pruneIfNeeded();
+    const allowed = result.rowCount === 1;
     return {
-      allowed: tokens >= 0,
-      retryAfterSeconds:
-        tokens >= 0
-          ? 0
-          : Math.max(
-              1,
-              Math.ceil(
-                (-tokens * policy.refillIntervalMs) / policy.capacity / 1000
-              )
-            ),
+      allowed,
+      retryAfterSeconds: allowed
+        ? 0
+        : Math.max(
+            1,
+            Math.ceil(policy.refillIntervalMs / policy.capacity / 1000)
+          ),
     };
   }
 

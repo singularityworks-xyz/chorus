@@ -1,6 +1,6 @@
 {
   "name": "chorus",
-  "version": "0.4.49",
+  "version": "0.4.50",
   "private": true,
   "scripts": {
     "build": "turbo run build",
