@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { makeSync, openSocket, TEST_WORKSPACE_ID } from "./test-support";
-import { FakeSocket } from "./testing";
+import { FakeSocket, snapshotFixture } from "./testing";
 
 beforeEach(() => FakeSocket.reset());
 
@@ -40,6 +40,8 @@ describe("subscribers", () => {
     });
 
     expect(seen).toContain("connecting");
+    expect(seen).not.toContain("live");
+    socket.emit({ data: snapshotFixture(), seq: 1, type: "snapshot" });
     expect(seen).toContain("live");
   });
 });

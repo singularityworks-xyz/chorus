@@ -60,6 +60,10 @@ export function useWorkspaceSession() {
       });
     },
     onSnapshot: applySnapshot,
+    onWorkspaceInvalidated: () => {
+      revisionRef.current = 0;
+      dispatch({ type: "server/reset" });
+    },
   });
 
   useEffect(() => {

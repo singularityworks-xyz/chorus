@@ -93,6 +93,9 @@ describe("handshake and resume", () => {
       type: "ready",
       workspaceId: REPLACEMENT_WORKSPACE_ID,
     });
+    expect(sync.state.status).toBe("connecting");
+    expect(sync.state.snapshot).toBeNull();
+    expect(readPersistedSnapshot(storage)).toBeNull();
     const replacement = snapshotFixture({ boards: [] });
     socket.emit({ data: replacement, seq: 9, type: "snapshot" });
 

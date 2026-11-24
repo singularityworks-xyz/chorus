@@ -22,6 +22,9 @@ import type {
   SyncListener,
 } from "./types";
 
+const SOCKET_CONNECT_TIMEOUT_MS = 12_000;
+const SOCKET_SILENCE_TIMEOUT_MS = 45_000;
+
 export class ChorusSync {
   readonly #deps: ChorusSyncDeps;
   readonly #options: ChorusSyncOptions;
@@ -36,6 +39,8 @@ export class ChorusSync {
   #socketUrlPreparationInFlight = false;
   #connectionGeneration = 0;
   #connectionWorkspaceId: string | null = null;
+  #connectionHead: number | null = null;
+  #lastSocketActivity = 0;
 
   // One resync covers every gap in the same event burst.
   #resyncInFlight = false;
@@ -91,7 +96,7 @@ export class ChorusSync {
   }
 
   #restorePersisted(): void {
-    const storage = this.#deps.storage ?? browserStorage();
+    const storage = this.#storage();
     const restored = readPersistedSnapshot(storage);
 
     if (!restored) {
@@ -139,6 +144,24 @@ export class ChorusSync {
     this.#connect();
   }
 
+  checkConnection(): void {
+    if (!this.#socket) {
+      return;
+    }
+    const timeout =
+      this.#connectionHead === null
+        ? SOCKET_CONNECT_TIMEOUT_MS
+        : SOCKET_SILENCE_TIMEOUT_MS;
+    if (this.#now() - this.#lastSocketActivity >= timeout) {
+      this.#closeSocket();
+      this.#setState({
+        lastError: "Connection stopped responding",
+        status: "offline",
+      });
+      this.#scheduleReconnect();
+    }
+  }
+
   networkOffline(): void {
     if (this.#state.status === "auth-expired") {
       return;
@@ -180,6 +203,7 @@ export class ChorusSync {
     }
 
     this.#connectionWorkspaceId = null;
+    this.#connectionHead = null;
     this.#setState({ status: "connecting" });
 
     const prepareSocketUrl = this.#deps.prepareSocketUrl;
@@ -237,8 +261,10 @@ export class ChorusSync {
     }
 
     this.#socket = socket;
+    this.#lastSocketActivity = this.#now();
 
     socket.onopen = () => {
+      this.#lastSocketActivity = this.#now();
       this.#handshakeInFlight = true;
       this.#sendHello();
     };
@@ -311,15 +337,25 @@ export class ChorusSync {
     if (frame === null) {
       return;
     }
+    this.#lastSocketActivity = this.#now();
 
     switch (frame.type) {
       case "ready": {
         this.#handshakeInFlight = false;
         this.#connectionWorkspaceId = frame.workspaceId ?? null;
+        this.#connectionHead = frame.head;
 
         this.#backoff.reset();
-        this.#setState({ lastError: null, status: "live" });
-        this.#options.onStatus?.("live");
+        if (
+          this.#state.snapshot &&
+          (this.#state.workspaceId !== this.#connectionWorkspaceId ||
+            this.#state.lastSeq > frame.head)
+        ) {
+          this.#invalidateWorkspace();
+        }
+        if (this.#state.snapshot && this.#state.lastSeq === frame.head) {
+          this.#markLive();
+        }
         if (this.#connectionWorkspaceId === null) {
           this.requestResync();
         }
@@ -369,7 +405,6 @@ export class ChorusSync {
   }
 
   #applySnapshot(snapshot: VersionedSnapshot, seq: number): void {
-    const storage = this.#deps.storage ?? browserStorage();
     this.#resyncInFlight = false;
 
     this.#setState({
@@ -379,8 +414,14 @@ export class ChorusSync {
       status: "live",
       workspaceId: this.#connectionWorkspaceId,
     });
-    writePersistedSnapshot(storage, snapshot, seq, this.#connectionWorkspaceId);
+    writePersistedSnapshot(
+      this.#storage(),
+      snapshot,
+      seq,
+      this.#connectionWorkspaceId
+    );
     this.#options.onSnapshot?.(snapshot, seq);
+    this.#options.onStatus?.("live");
   }
 
   #applyEvent(frame: SequencedEvent): void {
@@ -410,18 +451,44 @@ export class ChorusSync {
     }
 
     this.#setState({ lastError: null, lastSeq: decision.nextSeq });
+    if (
+      this.#state.snapshot &&
+      this.#state.status === "connecting" &&
+      this.#connectionHead !== null &&
+      decision.nextSeq >= this.#connectionHead
+    ) {
+      this.#markLive();
+    }
+  }
+
+  #markLive(): void {
+    this.#setState({ lastError: null, status: "live" });
+    this.#options.onStatus?.("live");
+  }
+
+  #storage() {
+    return this.#deps.storage === undefined
+      ? browserStorage()
+      : this.#deps.storage;
+  }
+
+  #now(): number {
+    return (this.#deps.now ?? Date.now)();
+  }
+
+  #invalidateWorkspace(): void {
+    clearPersistedState(this.#storage());
+    this.#setState({ lastSeq: 0, snapshot: null, workspaceId: null });
+    this.#options.onWorkspaceInvalidated?.();
   }
 
   #failAuth(): void {
-    const storage = this.#deps.storage ?? browserStorage();
-
     this.#started = false;
     this.#invalidateSocketUrlPreparation();
     this.#clearReconnect();
     this.#closeSocket();
-    clearPersistedState(storage);
-
-    this.#setState({ lastSeq: 0, status: "auth-expired", workspaceId: null });
+    this.#invalidateWorkspace();
+    this.#setState({ status: "auth-expired" });
     this.#options.onStatus?.("auth-expired");
 
     if (!this.#authExpiredEmitted) {

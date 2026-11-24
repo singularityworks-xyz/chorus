@@ -6,6 +6,25 @@ import { FakeScheduler, FakeSocket, FakeStorage } from "./testing";
 beforeEach(() => FakeSocket.reset());
 
 describe("reconnect scheduling", () => {
+  test("a silent socket closes and schedules one retry", () => {
+    let now = 0;
+    const scheduler = new FakeScheduler();
+    const sync = new ChorusSync({
+      cancel: scheduler.cancel,
+      createSocket: (url) => new FakeSocket(url),
+      now: () => now,
+      schedule: scheduler.schedule,
+      url: "wss://chorus.example/ws",
+    });
+    const socket = openSocket(sync);
+    socket.emit({ head: 0, type: "ready" });
+    now = 46_000;
+    sync.checkConnection();
+    sync.checkConnection();
+    expect(socket.closed).toBe(true);
+    expect(sync.state.status).toBe("offline");
+    expect(scheduler.pending).toHaveLength(1);
+  });
   test("a drop schedules exactly one retry", () => {
     const { scheduler, sync } = makeSync();
     sync.start();
