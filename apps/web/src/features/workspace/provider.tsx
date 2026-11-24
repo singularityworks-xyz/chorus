@@ -28,6 +28,7 @@ export function ChorusWorkspaceProvider({
     hydrated,
     lastSeq,
     reportUnauthorized,
+    resyncWorkspace,
     revisionRef,
     state,
     status,
@@ -86,6 +87,7 @@ export function ChorusWorkspaceProvider({
     previousWorkspaces: state.previousWorkspaces,
     restoredPrompt,
     restorePrompt: setRestoredPrompt,
+    resyncWorkspace,
     sessionStatus: status,
     workspaceActionError,
   };

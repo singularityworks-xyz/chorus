@@ -95,6 +95,7 @@ export interface WorkspaceContextValue {
   ) => Promise<void>;
   restoredPrompt: string;
   restorePrompt: (text: string) => void;
+  resyncWorkspace: () => void;
   selectBoard: (boardId: string) => void;
   selectedBoard?: WorkspaceBoard;
   selectedBoardId: string | null;

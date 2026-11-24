@@ -44,6 +44,7 @@ export class ChorusSync {
 
   // One resync covers every gap in the same event burst.
   #resyncInFlight = false;
+  #resyncStartedAt = 0;
 
   #state: ChorusSyncState = {
     lastError: null,
@@ -152,7 +153,12 @@ export class ChorusSync {
       this.#connectionHead === null
         ? SOCKET_CONNECT_TIMEOUT_MS
         : SOCKET_SILENCE_TIMEOUT_MS;
-    if (this.#now() - this.#lastSocketActivity >= timeout) {
+    const now = this.#now();
+    if (
+      now - this.#lastSocketActivity >= timeout ||
+      (this.#resyncInFlight &&
+        now - this.#resyncStartedAt >= SOCKET_CONNECT_TIMEOUT_MS)
+    ) {
       this.#closeSocket();
       this.#setState({
         lastError: "Connection stopped responding",
@@ -179,10 +185,14 @@ export class ChorusSync {
     }
 
     this.#resyncInFlight = true;
+    this.#resyncStartedAt = this.#now();
+    this.#setState({ status: "connecting" });
     try {
       this.#socket.send(JSON.stringify({ type: "resync" }));
     } catch {
-      this.#resyncInFlight = false;
+      this.#closeSocket();
+      this.#setState({ status: "offline" });
+      this.#scheduleReconnect();
     }
   }
 
@@ -454,6 +464,7 @@ export class ChorusSync {
     if (
       this.#state.snapshot &&
       this.#state.status === "connecting" &&
+      !this.#resyncInFlight &&
       this.#connectionHead !== null &&
       decision.nextSeq >= this.#connectionHead
     ) {
