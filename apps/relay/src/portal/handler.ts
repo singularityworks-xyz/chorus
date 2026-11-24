@@ -53,7 +53,7 @@ ${
 <p>Compare this key fingerprint with the one on that machine: <code id="host-key"></code></p>
 <button id="approve">Approve connection</button></section>
 <section id="hosts" hidden><h2>Your hosts</h2><p>Enable remote access in Chorus on a machine to add it here.</p>
-<div id="host-list"></div><a class="action" href="/pair">Connect this browser</a><button id="logout" class="secondary">Sign out</button></section>
+<div id="host-list"></div><a class="action" href="/pair">Connect this browser</a><button id="refresh-hosts" class="secondary">Refresh hosts</button><button id="logout" class="secondary">Sign out</button></section>
 <noscript>JavaScript is needed to sign in and approve a host connection.</noscript>
 <dialog id="disconnect-dialog" aria-labelledby="disconnect-title"><h2 id="disconnect-title">Disconnect host?</h2>
 <p>Its local workspace stays on the machine. Remote access will stop.</p>

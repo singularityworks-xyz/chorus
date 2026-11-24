@@ -128,10 +128,20 @@ async function showEnrollment(): Promise<void> {
   };
 }
 
-async function showHosts(): Promise<void> {
-  const result = await json("/v1/hosts", relayHostListSchema);
-  element("hosts").hidden = false;
-  for (const host of result.hosts) {
+let directorySignature = "";
+let disconnecting = false;
+
+function renderHosts(
+  hosts: z.infer<typeof relayHostListSchema>["hosts"]
+): void {
+  const signature = JSON.stringify(hosts);
+  if (signature === directorySignature || disconnecting) {
+    return;
+  }
+  directorySignature = signature;
+  const list = element("host-list");
+  list.replaceChildren();
+  for (const host of hosts) {
     const row = document.createElement("div");
     row.className = "host";
     const title = document.createElement("strong");
@@ -153,26 +163,67 @@ async function showHosts(): Promise<void> {
     revoke.className = "secondary";
     revoke.textContent = "Disconnect host";
     revoke.onclick = async () => {
-      if (!(await confirmDisconnect())) {
-        return;
-      }
-      revoke.disabled = true;
+      disconnecting = true;
       try {
+        if (!(await confirmDisconnect())) {
+          return;
+        }
+        revoke.disabled = true;
         await json(
           `/v1/hosts/${encodeURIComponent(host.hostId)}`,
           z.object({ revoked: z.literal(true) }),
           { method: "DELETE" }
         );
         row.remove();
+        directorySignature = "";
         element("status").textContent = "Host disconnected.";
       } catch (error) {
         message(error);
         revoke.disabled = false;
+      } finally {
+        disconnecting = false;
       }
     };
     row.append(revoke);
-    element("host-list").append(row);
+    list.append(row);
   }
+}
+
+function startDirectory(): void {
+  const refreshButton = button("refresh-hosts");
+  const list = element("host-list");
+  let refreshedAt = 0;
+  element("hosts").hidden = false;
+
+  async function refresh(manual: boolean): Promise<void> {
+    if (
+      refreshButton.disabled ||
+      disconnecting ||
+      (!manual &&
+        (document.hidden ||
+          list.contains(document.activeElement) ||
+          Date.now() - refreshedAt < 20_000))
+    ) {
+      return;
+    }
+    refreshButton.disabled = true;
+    refreshedAt = Date.now();
+    try {
+      const result = await json("/v1/hosts", relayHostListSchema);
+      renderHosts(result.hosts);
+    } catch (error) {
+      if (manual || !directorySignature) {
+        message(error);
+      }
+    } finally {
+      refreshButton.disabled = false;
+    }
+  }
+
+  refreshButton.onclick = () => refresh(true);
+  document.addEventListener("visibilitychange", () => refresh(false));
+  window.setInterval(() => refresh(false), 20_000);
+  refresh(true).catch(message);
 }
 
 function confirmDisconnect(): Promise<boolean> {
@@ -219,7 +270,7 @@ async function load(): Promise<void> {
     if (location.pathname.startsWith("/enroll/")) {
       await showEnrollment();
     }
-    await showHosts();
+    startDirectory();
   } catch (error) {
     message(error);
   }
