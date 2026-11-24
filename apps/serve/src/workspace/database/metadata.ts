@@ -9,6 +9,10 @@ export class MetadataStore {
     this.#db = db;
   }
 
+  transaction<T>(operation: () => T): T {
+    return this.#db.transaction(operation).immediate();
+  }
+
   getMeta(key: string): string | null {
     const row = this.#db
       .query<{ value: string }, [string]>(

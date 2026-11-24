@@ -11,6 +11,7 @@ import { createAuthRoutes } from "../../auth/routes";
 import type { SessionRegistry } from "../../auth/session-registry";
 import type { OpenCodeBridge } from "../../bridge/opencode/bridge";
 import type { ServerConfig } from "../../config";
+import { createHostPairingRoutes } from "../../hosting/pairing-routes";
 import type { HostRemoteAccess } from "../../hosting/remote-access";
 import { createRemoteAccessRoutes } from "../../hosting/routes";
 import { EngineUnavailableError } from "../../opencode/process-manager/errors";
@@ -124,6 +125,13 @@ export function createHttpApplication({
       })
     )
     .use(authRoutes)
+    .use(
+      createHostPairingRoutes({
+        remote: remoteAccess,
+        registry: sessionRegistry,
+        token,
+      })
+    )
     .use(
       createRemoteAccessRoutes({
         token,

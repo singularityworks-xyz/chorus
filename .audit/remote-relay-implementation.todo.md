@@ -20,7 +20,7 @@
 - [x] 2. Add durable Cloudflare provisioning, DNS quota reservation, and cleanup. Provider operations are deterministic and retryable; real Cloudflare API and zone quota acceptance remain for staging.
 - [x] 3. Run cloudflared safely and verify public readiness. Connector selection, binary integrity checks, private token files, and public-host probing are implemented; release packaging and outbound 7844 acceptance remain release gates.
 - [x] 4. Add relay-side QR/manual claims, signed host proofs, shared pairing budgets, and safe retries for completed browser handoffs. Contract tests and repository checks pass; PostgreSQL integration remains skipped without `CHORUS_TEST_POSTGRES_URL`.
-- [ ] 5. Add host credential handoff and idempotent session issuance.
+- [x] 5. Add host credential handoff and idempotent session issuance. The host redeems its signed handoff into one local device session, resumes after response loss, limits attempts, and sets secure host-only cookies; focused host tests, `bun run check`, and `bun run check-types` pass.
 - [ ] 6. Add account portal pairing and machine UI.
 - [ ] 7. Fix live-board identity, reconnect, and abuse budgets.
 - [ ] 8. Add packaging, operations, staging checks, and pilot controls.

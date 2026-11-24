@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { createLogger } from "@chorus/logger";
 import { resolveCorsPolicy } from "./auth/cors";
 import { SessionRegistry } from "./auth/session-registry";
-import { pruneExpiredTickets, type TicketStore } from "./auth/ticket";
+import { pruneExpiredTickets } from "./auth/ticket";
 import { MissingTokenError, resolveToken } from "./auth/token";
 import { loadConfig } from "./config";
 import { HostRemoteAccess } from "./hosting/remote-access";
@@ -83,7 +83,7 @@ await pruneOrphanWorktrees({
   logger,
 });
 
-const ticketStore: TicketStore = workspaceStore.meta;
+const ticketStore = workspaceStore.meta;
 const sessionRegistry = new SessionRegistry(ticketStore, token);
 sessionRegistry.prune();
 

@@ -50,6 +50,10 @@ export class ChorusDatabase {
     this.#metadata.setMeta(key, value);
   }
 
+  transaction<T>(operation: () => T): T {
+    return this.#metadata.transaction(operation);
+  }
+
   writeMetaChanges(changes: MetaChange[]): void {
     this.#metadata.writeMetaChanges(changes);
   }

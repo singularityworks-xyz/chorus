@@ -12,6 +12,7 @@ export function useRemoteAccess() {
   const [busy, setBusy] = useState(false);
   const [label, setLabel] = useState("My computer");
   const [copied, setCopied] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -78,6 +79,34 @@ export function useRemoteAccess() {
     }
   }
 
+  async function beginPairing() {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/hosting/remote/pairing", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) {
+        throw new Error(
+          "Could not create a pairing code. Check that this host is ready and try again."
+        );
+      }
+      setData(hostRemoteStatusSchema.parse(await response.json()));
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not create a pairing code."
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function copyAddress() {
     if (!data?.publicOrigin) {
       return;
@@ -90,5 +119,27 @@ export function useRemoteAccess() {
     }
   }
 
-  return { data, error, busy, label, setLabel, copied, change, copyAddress };
+  async function copyPairingCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      setError("Clipboard unavailable. Select the code and copy it.");
+    }
+  }
+
+  return {
+    data,
+    error,
+    busy,
+    label,
+    setLabel,
+    copied,
+    copiedCode,
+    change,
+    beginPairing,
+    copyAddress,
+    copyPairingCode,
+  };
 }

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import {
   type HostRemoteStatus,
+  REMOTE_INGRESS_HEADER,
   relayOperatorConfigSchema,
   validateRelayConnection,
 } from "@chorus/contracts";
@@ -134,8 +135,72 @@ export class HostRemoteAccess {
       publicOrigin: connector?.publicOrigin ?? null,
       accountOrigin: this.#installation?.operator.accountOrigin ?? null,
       challenge,
+      pairing: this.#enrollment?.pairing() ?? null,
       enrolled: this.#vault ? this.#vault.connection() !== null : false,
     };
+  }
+
+  beginPairing(): Promise<void> {
+    return this.#serialize(async () => {
+      if (
+        !(
+          this.#enrollment &&
+          this.#vault?.connection() &&
+          this.#vault.remoteEnabled()
+        ) ||
+        this.#connector?.status().state !== "ready"
+      ) {
+        throw new RemoteConnectionError("relay_rejected");
+      }
+      await this.#enrollment.beginPairing();
+      this.#error = null;
+    });
+  }
+
+  verifyPairingHandoff(input: unknown) {
+    return this.#serialize(() => {
+      if (
+        !(
+          this.#enrollment &&
+          this.#vault?.connection() &&
+          this.#vault.remoteEnabled()
+        ) ||
+        this.#connector?.status().state !== "ready"
+      ) {
+        throw new RemoteConnectionError("relay_rejected");
+      }
+      return this.#enrollment.verifyPairingHandoff(input);
+    });
+  }
+
+  completePairingHandoff(input: unknown): Promise<void> {
+    return this.#serialize(async () => {
+      if (!(this.#enrollment && this.#vault?.connection())) {
+        throw new RemoteConnectionError("relay_rejected");
+      }
+      await this.#enrollment.completePairingHandoff(input);
+    });
+  }
+
+  acceptsPairingRequest(request: Request, allowMissingOrigin = true): boolean {
+    const connection = this.#vault?.connection();
+    if (!connection) {
+      return false;
+    }
+    const expectedOrigin = `https://${connection.hostname}`;
+    const origin = request.headers.get("origin");
+    if (
+      (allowMissingOrigin
+        ? origin !== null && origin !== expectedOrigin
+        : origin !== expectedOrigin) ||
+      request.headers.get("host")?.toLowerCase() !== connection.hostname
+    ) {
+      return false;
+    }
+    return (
+      !("provider" in connection) ||
+      request.headers.get(REMOTE_INGRESS_HEADER) === "cloudflare"
+    );
   }
 
   begin(label: string): Promise<void> {
@@ -154,6 +219,9 @@ export class HostRemoteAccess {
         throw new Error("host not enrolled");
       }
       this.#vault.setRemoteEnabled(enabled);
+      if (!enabled) {
+        this.#vault.clearPairingIntent();
+      }
       await this.#connector.stop();
       this.#started = false;
       this.#error = null;
@@ -176,14 +244,17 @@ export class HostRemoteAccess {
     this.#connector?.forceKill();
   }
 
-  #serialize(work: () => Promise<void>): Promise<void> {
+  #serialize<T>(work: () => Promise<T>): Promise<T> {
     const next = this.#queue.then(async () => {
       if (this.#closed) {
         throw new Error("remote access stopped");
       }
-      await work();
+      return await work();
     });
-    this.#queue = next.catch(() => undefined);
+    this.#queue = next.then(
+      () => undefined,
+      () => undefined
+    );
     return next;
   }
 

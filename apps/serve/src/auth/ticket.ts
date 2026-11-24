@@ -17,6 +17,10 @@ export interface TicketStore {
   setMeta(key: string, value: string): void;
 }
 
+export interface AtomicTicketStore extends TicketStore {
+  transaction<T>(operation: () => T): T;
+}
+
 export interface TicketOptions {
   deviceId?: string;
   now?: () => number;

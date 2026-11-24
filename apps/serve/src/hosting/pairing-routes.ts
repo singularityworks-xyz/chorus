@@ -1,0 +1,198 @@
+import { randomBytes } from "node:crypto";
+import { isIP } from "node:net";
+import {
+  hostPairingRedeemRequestSchema,
+  REMOTE_INGRESS_HEADER,
+} from "@chorus/contracts";
+import { Elysia } from "elysia";
+import { LoginRateLimiter } from "../auth/brute-force";
+import { clientIp } from "../auth/routes";
+import { SESSION_TTL_SECONDS } from "../auth/session";
+import { sessionHeaders } from "../auth/session-headers";
+import {
+  DeviceLimitError,
+  PairingSessionConflictError,
+  type SessionRegistry,
+} from "../auth/session-registry";
+import { RemoteConnectionError } from "./enrollment-client";
+
+const ATTEMPT_COOKIE = "__Host-chorus_pair_attempt";
+const ATTEMPT_SHAPE = /^[a-f0-9]{64}$/;
+const ATTEMPT_TTL_SECONDS = 600;
+
+interface HostPairingGateway {
+  acceptsPairingRequest(
+    request: Request,
+    allowMissingOrigin?: boolean
+  ): boolean;
+  completePairingHandoff(input: unknown): Promise<void>;
+  verifyPairingHandoff(input: unknown): Promise<unknown>;
+}
+
+function readAttemptCookie(header: string | null): string | null {
+  if (!header) {
+    return null;
+  }
+  const values = header
+    .split(";")
+    .filter((part) => part.trim().split("=")[0] === ATTEMPT_COOKIE);
+  if (values.length !== 1) {
+    return null;
+  }
+  const value = values[0]?.slice(values[0].indexOf("=") + 1).trim();
+  return value && ATTEMPT_SHAPE.test(value) ? value : null;
+}
+
+function attemptCookie(value: string): string {
+  return `${ATTEMPT_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${ATTEMPT_TTL_SECONDS}`;
+}
+
+function pairingPage(nonce: string): Response {
+  return new Response(
+    `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Connect to Chorus</title><style nonce="${nonce}">
+:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#101114;color:#f4f4f5}body{min-height:100vh;margin:0;display:grid;place-items:center;padding:24px;box-sizing:border-box}main{width:min(100%,420px);padding:28px;border:1px solid #ffffff20;background:#17181c}p{color:#c5c5cd}button{min-height:44px;padding:8px 16px;border:1px solid #ffffff40;background:#24262c;color:inherit;font:inherit;cursor:pointer}button:disabled{opacity:.55;cursor:wait}#status{min-height:3em}
+</style></head><body><main><p>CHORUS / SECURE CONNECTION</p><h1>Connect this browser</h1><p id="status" role="status" aria-live="polite">Checking the connection…</p><button id="retry" type="button" hidden>Try again</button></main>
+<script nonce="${nonce}">
+const statusNode=document.getElementById("status");
+const retryButton=document.getElementById("retry");
+const fragment=location.hash.slice(1);
+history.replaceState(null,"",location.pathname);
+const match=/^([0-9a-f-]{36})\\.([0-9a-f]{64})$/.exec(fragment);
+let handoff=match?{intentId:match[1],handoff:match[2]}:null;
+function showRetry(message){statusNode.textContent=message;retryButton.hidden=false;}
+async function redeem(){
+  if(!handoff)return;
+  retryButton.disabled=true;
+  retryButton.textContent="Connecting…";
+  try{
+    const response=await fetch("/auth/pairing/redeem",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(handoff),cache:"no-store",credentials:"same-origin",mode:"same-origin",redirect:"error"});
+    if(response.ok){statusNode.textContent="Connected. Opening Chorus…";handoff=null;location.replace("/");return;}
+    if(response.status===409){showRetry("This computer has reached its 10-device limit. Remove a device in Chorus settings, then try again.");}
+    else if(response.status===429){showRetry("Too many connection attempts. Wait a minute, then try again.");}
+    else if(response.status===404){handoff=null;statusNode.textContent="This connection link is no longer available. Return to your account and start again.";}
+    else{showRetry("Chorus could not reach this computer. Check that it is online, then try again.");}
+  }catch{
+    showRetry("Chorus could not reach this computer. Check that it is online, then try again.");
+  }finally{
+    retryButton.disabled=false;
+    retryButton.textContent="Try again";
+  }
+}
+retryButton.addEventListener("click",()=>{void redeem();});
+if(handoff){void redeem();}else{statusNode.textContent="This link is incomplete. Return to your account and start again.";}
+</script></body></html>`,
+    {
+      headers: {
+        "cache-control": "no-store, no-cache, private",
+        "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+        "content-type": "text/html; charset=utf-8",
+        "permissions-policy": "camera=(), microphone=(), geolocation=()",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff",
+      },
+    }
+  );
+}
+
+export function createHostPairingRoutes(options: {
+  remote: HostPairingGateway;
+  registry: SessionRegistry;
+  token: string;
+}) {
+  const limiter = new LoginRateLimiter({ maxAttempts: 20, windowMs: 60_000 });
+  return new Elysia({ serve: { maxRequestBodySize: 2048 } })
+    .onRequest(({ request, set }) => {
+      if (new URL(request.url).pathname.startsWith("/auth/pairing")) {
+        set.headers["cache-control"] = "no-store";
+      }
+    })
+    .onError(({ error, set }) => {
+      set.headers["cache-control"] = "no-store";
+      if (error instanceof DeviceLimitError) {
+        set.status = 409;
+        return { code: "device_limit_reached" };
+      }
+      if (error instanceof PairingSessionConflictError) {
+        set.status = 404;
+        return { code: "pairing_unavailable" };
+      }
+      if (error instanceof RemoteConnectionError) {
+        set.status = error.code === "relay_unreachable" ? 503 : 404;
+        return {
+          code:
+            error.code === "relay_unreachable"
+              ? "pairing_temporarily_unavailable"
+              : "pairing_unavailable",
+        };
+      }
+      set.status = 503;
+      return { code: "pairing_temporarily_unavailable" };
+    })
+    .get("/auth/pairing", ({ request, set }) => {
+      if (!options.remote.acceptsPairingRequest(request)) {
+        set.status = 404;
+        return { code: "not_found" };
+      }
+      let attempt = readAttemptCookie(request.headers.get("cookie"));
+      if (!attempt) {
+        attempt = randomBytes(32).toString("hex");
+        set.headers["set-cookie"] = attemptCookie(attempt);
+      }
+      return pairingPage(crypto.randomUUID());
+    })
+    .post("/auth/pairing/redeem", async ({ request, server, set }) => {
+      set.headers["cache-control"] = "no-store";
+      if (!options.remote.acceptsPairingRequest(request)) {
+        set.status = 404;
+        return { code: "pairing_unavailable" };
+      }
+      const cloudflareIp = request.headers.get("cf-connecting-ip");
+      const source =
+        request.headers.get(REMOTE_INGRESS_HEADER) === "cloudflare" &&
+        cloudflareIp &&
+        isIP(cloudflareIp)
+          ? cloudflareIp
+          : clientIp(server ?? null, request);
+      if (limiter.isBlocked(source) === "rate-limited") {
+        limiter.prune();
+        set.status = 429;
+        set.headers["retry-after"] = "60";
+        return { code: "rate_limited" };
+      }
+      limiter.recordFailure(source);
+      const browserAttempt = readAttemptCookie(request.headers.get("cookie"));
+      const body = hostPairingRedeemRequestSchema.safeParse(
+        await request.json().catch(() => null)
+      );
+      if (!(browserAttempt && body.success)) {
+        set.status = 404;
+        return { code: "pairing_unavailable" };
+      }
+      const handoff = { ...body.data, browserAttempt };
+      await options.remote.verifyPairingHandoff(handoff);
+      const deviceId = options.registry.pairingDeviceId({
+        browserAttempt,
+        intentId: handoff.intentId,
+      });
+      await options.remote.completePairingHandoff({ ...handoff, deviceId });
+      const expiresAt = Date.now() + SESSION_TTL_SECONDS * 1000;
+      const issued = options.registry.issuePairingSession({
+        browserAttempt,
+        expiresAt,
+        intentId: handoff.intentId,
+        label: "Remote browser",
+      });
+      limiter.reset(source);
+      set.headers["set-cookie"] = await sessionHeaders(
+        {
+          cookie: `v2.${issued.credential}`,
+          deviceId: issued.deviceId,
+          expiresAt: issued.expiresAt,
+        },
+        options.token,
+        true
+      );
+      return { connected: true };
+    });
+}

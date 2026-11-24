@@ -56,6 +56,11 @@ export function createRemoteAccessRoutes(options: {
       },
       { body: hostEnrollmentBeginSchema }
     )
+    .post("/hosting/remote/pairing", async ({ set }) => {
+      set.headers["cache-control"] = "no-store";
+      await options.remote.beginPairing();
+      return options.remote.status();
+    })
     .post(
       "/hosting/remote/connection",
       async ({ body, set }) => {

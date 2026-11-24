@@ -13,6 +13,8 @@ export interface AuthGuardOptions {
 
 const ALWAYS_OPEN = new Set(["/health"]);
 const LOCAL_SESSION_PATH = "/auth/local-session";
+const HOST_PAIRING_PATH = "/auth/pairing";
+const HOST_PAIRING_REDEEM_PATH = "/auth/pairing/redeem";
 
 const DEFAULT_WS_PATH = "/ws";
 
@@ -50,6 +52,12 @@ export function isPathAllowedUnauthenticated(
     return true;
   }
   if (pathname === LOCAL_SESSION_PATH && method.toUpperCase() === "POST") {
+    return true;
+  }
+  if (
+    (pathname === HOST_PAIRING_PATH && method.toUpperCase() === "GET") ||
+    (pathname === HOST_PAIRING_REDEEM_PATH && method.toUpperCase() === "POST")
+  ) {
     return true;
   }
   return isStaticAsset(pathname);

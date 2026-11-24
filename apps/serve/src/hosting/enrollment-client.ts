@@ -1,7 +1,13 @@
 import {
+  hostPairingDisplaySchema,
   type RelayOperatorConfig,
   relayEnrollmentChallengeSchema,
   relayEnrollmentPollResponseSchema,
+  relayHostPairingCompleteResultSchema,
+  relayHostPairingCompleteSchema,
+  relayHostPairingHandoffResultSchema,
+  relayHostPairingHandoffSchema,
+  relayHostPairingIntentResultSchema,
   relayOperatorConfigSchema,
   validateRelayConnection,
 } from "@chorus/contracts";
@@ -40,6 +46,13 @@ export class HostEnrollmentClient {
     const current = this.#vault.enrollment();
     return current && current.expiresAt > Date.now()
       ? this.#publicChallenge(current)
+      : null;
+  }
+
+  pairing() {
+    const current = this.#vault.pairingIntent();
+    return current && current.expiresAt > Date.now()
+      ? this.#pairingDisplay(current)
       : null;
   }
 
@@ -109,6 +122,62 @@ export class HostEnrollmentClient {
       // Acknowledgement can be retried; the protected credential is durable.
     }
     return "approved";
+  }
+
+  async beginPairing() {
+    let intent = this.#vault.pairingIntent();
+    if (!intent || intent.expiresAt <= Date.now()) {
+      this.#vault.clearPairingIntent();
+      intent = this.#vault.createPairingIntent();
+    }
+    const payload = {
+      intentId: intent.intentId,
+      manualCode: intent.manualCode,
+      qrSecret: intent.qrSecret,
+    };
+    const result = relayHostPairingIntentResultSchema.parse(
+      await this.#hostPost("/v1/hosts/pairing", payload)
+    );
+    if (
+      result.expiresAt <= Date.now() ||
+      result.expiresAt > Date.now() + 300_000
+    ) {
+      throw new RemoteConnectionError("relay_rejected");
+    }
+    intent = { ...intent, expiresAt: result.expiresAt };
+    this.#vault.savePairingIntent(intent);
+    return this.#pairingDisplay(intent);
+  }
+
+  async verifyPairingHandoff(input: unknown) {
+    const request = relayHostPairingHandoffSchema.parse(input);
+    const result = relayHostPairingHandoffResultSchema.parse(
+      await this.#hostPost("/v1/hosts/pairing/verify", request)
+    );
+    if (!result.complete && result.expiresAt <= Date.now()) {
+      throw new RemoteConnectionError("relay_rejected");
+    }
+    return result;
+  }
+
+  async completePairingHandoff(input: unknown): Promise<void> {
+    const request = relayHostPairingCompleteSchema.parse(input);
+    relayHostPairingCompleteResultSchema.parse(
+      await this.#hostPost("/v1/hosts/pairing/complete", request)
+    );
+    this.#vault.clearPairingIntent();
+  }
+
+  #pairingDisplay(intent: NonNullable<ReturnType<HostVault["pairingIntent"]>>) {
+    return hostPairingDisplaySchema.parse({
+      expiresAt: intent.expiresAt,
+      manualCode: intent.manualCode,
+      qrUrl: `${this.#operator.accountOrigin}/pair#${intent.qrSecret}`,
+    });
+  }
+
+  #hostPost(path: string, payload: unknown): Promise<unknown> {
+    return this.#post(path, this.#vault.signRelayProof("POST", path, payload));
   }
 
   async #post(path: string, payload: unknown): Promise<unknown> {

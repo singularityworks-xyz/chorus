@@ -5,6 +5,7 @@ import {
   hostPublicKeySchema,
   sha256Schema,
 } from "../hosting/contracts";
+import { relayPairingManualCodeSchema } from "./pairing";
 
 export const relayHttpsOriginSchema = z
   .url()
@@ -183,6 +184,16 @@ export const hostConnectorStatusSchema = z.strictObject({
 });
 export type HostConnectorStatus = z.infer<typeof hostConnectorStatusSchema>;
 
+export const hostPairingDisplaySchema = z.strictObject({
+  expiresAt: z.number().int().positive(),
+  manualCode: relayPairingManualCodeSchema,
+  qrUrl: z
+    .url()
+    .refine(
+      (value) => URL.canParse(value) && new URL(value).protocol === "https:"
+    ),
+});
+
 export const hostRemoteStatusSchema = z.strictObject({
   availability: z.enum([
     "unconfigured",
@@ -204,6 +215,7 @@ export const hostRemoteStatusSchema = z.strictObject({
   accountOrigin: relayHttpsOriginSchema.nullable(),
   enrolled: z.boolean(),
   challenge: hostEnrollmentPublicChallengeSchema.nullable(),
+  pairing: hostPairingDisplaySchema.nullable(),
 });
 export type HostRemoteStatus = z.infer<typeof hostRemoteStatusSchema>;
 

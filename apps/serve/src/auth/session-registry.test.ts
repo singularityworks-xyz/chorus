@@ -9,10 +9,67 @@ import {
   readSessionCookie,
   verifySessionCookie,
 } from "./session";
-import { DeviceLimitError, SessionRegistry } from "./session-registry";
+import {
+  DeviceLimitError,
+  PairingSessionConflictError,
+  SessionRegistry,
+} from "./session-registry";
 import { issueTicket } from "./ticket";
 
 describe("revocable host sessions", () => {
+  test("issues one local session for retries from the same pairing browser", async () => {
+    const root = mkdtempSync(join(tmpdir(), "chorus-pairing-session-"));
+    let store = new WorkspaceStore(root);
+    const secret = "test-pairing-session-root";
+    const now = 10_000;
+    let registry = new SessionRegistry(store.meta, secret, () => now);
+    const request = {
+      browserAttempt: "a".repeat(64),
+      expiresAt: now + 86_400_000,
+      intentId: crypto.randomUUID(),
+      label: "Remote browser",
+    };
+    try {
+      const first = registry.issuePairingSession(request);
+      expect(registry.issuePairingSession(request)).toEqual(first);
+      expect(registry.list()).toHaveLength(1);
+      expect(
+        registry.pairingDeviceId({
+          browserAttempt: request.browserAttempt,
+          intentId: request.intentId,
+        })
+      ).toBe(first.deviceId);
+      expect(
+        registry.pairingDeviceId({
+          browserAttempt: "b".repeat(64),
+          intentId: request.intentId,
+        })
+      ).not.toBe(first.deviceId);
+      expect(() =>
+        registry.issuePairingSession({
+          ...request,
+          browserAttempt: "b".repeat(64),
+        })
+      ).toThrow(PairingSessionConflictError);
+      const savedReceipts = JSON.stringify(
+        store.meta.entriesWithPrefix("pairing-sessions:v1:")
+      );
+      expect(savedReceipts).not.toContain(request.browserAttempt);
+      expect(savedReceipts).not.toContain(first.credential);
+
+      await store.close();
+      store = new WorkspaceStore(root);
+      registry = new SessionRegistry(store.meta, secret, () => now);
+      expect(registry.issuePairingSession(request)).toEqual(first);
+      expect(registry.list()).toHaveLength(1);
+    } finally {
+      await store.close();
+      if (resolve(root).startsWith(`${resolve(tmpdir())}${sep}`)) {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+
   test("bounds paired browsers and releases a slot after revocation or expiry", async () => {
     const root = mkdtempSync(join(tmpdir(), "chorus-device-limit-"));
     const store = new WorkspaceStore(root);
