@@ -386,6 +386,16 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
       ).toString("base64url");
       return { ...unsigned, signature };
     };
+    expect((await registry.listHosts(account.id))[0]?.online).toBe(false);
+    const heartbeat = hostRequest("/v1/hosts/presence", {});
+    expect(await pairing.recordPresence(heartbeat)).toEqual({ accepted: true });
+    expect((await registry.listHosts(account.id))[0]?.online).toBe(true);
+    await expect(pairing.recordPresence(heartbeat)).rejects.toThrow();
+    await registry.pool.query(
+      "UPDATE relay_hosts SET cloudflare_seen_at=now()-interval '76 seconds' WHERE host_id=$1",
+      [hostId]
+    );
+    expect((await registry.listHosts(account.id))[0]?.online).toBe(false);
     const intent = await pairing.createIntent(
       hostRequest("/v1/hosts/pairing", { intentId, manualCode, qrSecret })
     );

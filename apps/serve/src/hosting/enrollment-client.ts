@@ -170,6 +170,12 @@ export class HostEnrollmentClient {
     }
   }
 
+  async reportPresence(): Promise<void> {
+    z.strictObject({ accepted: z.literal(true) }).parse(
+      await this.#hostPost("/v1/hosts/presence", {})
+    );
+  }
+
   #pairingDisplay(intent: NonNullable<ReturnType<HostVault["pairingIntent"]>>) {
     return hostPairingDisplaySchema.parse({
       expiresAt: intent.expiresAt,

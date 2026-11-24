@@ -106,6 +106,26 @@ export class RelayPairing {
     this.#now = options.now ?? Date.now;
   }
 
+  async recordPresence(input: unknown) {
+    const proof = relayHostProofRequestSchema.parse(input);
+    parseProofPayload(proof.payload, z.strictObject({}));
+    const host = await this.#verifiedHost(proof, "POST", "/v1/hosts/presence");
+    await this.#consume(RELAY_RATE_POLICIES.presenceHost, proof.hostId);
+    await this.#registry.transaction(async (client) => {
+      await this.#assertHostCurrent(client, proof.hostId, host.accountId);
+      await this.#recordNonce(client, proof);
+      const updated = await client.query(
+        `UPDATE relay_hosts SET cloudflare_seen_at=now()
+         WHERE host_id=$1 AND ingress_provider='cloudflare'`,
+        [proof.hostId]
+      );
+      if (updated.rowCount !== 1) {
+        throw new RelayPairingError();
+      }
+    });
+    return { accepted: true as const };
+  }
+
   async createIntent(input: unknown): Promise<{ expiresAt: number }> {
     const proof = relayHostProofRequestSchema.parse(input);
     const payload = parseProofPayload(

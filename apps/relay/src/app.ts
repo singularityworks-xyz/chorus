@@ -74,6 +74,7 @@ export function createRelayApp(options: {
           "/v1/hosts/pairing",
           "/v1/hosts/pairing/verify",
           "/v1/hosts/pairing/complete",
+          "/v1/hosts/presence",
         ].includes(path) &&
         request.headers.get("origin") !== config.accountOrigin
       ) {
@@ -198,6 +199,7 @@ export function createRelayApp(options: {
       return pairing.claim(body, session.user.id);
     })
     .post("/v1/hosts/pairing", ({ body }) => pairing.createIntent(body))
+    .post("/v1/hosts/presence", ({ body }) => pairing.recordPresence(body))
     .post("/v1/hosts/pairing/verify", ({ body }) => pairing.verifyHandoff(body))
     .post("/v1/hosts/pairing/complete", ({ body }) =>
       pairing.completeHandoff(body)

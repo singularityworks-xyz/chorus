@@ -5,6 +5,11 @@ export interface RelayRatePolicy {
 }
 
 export const RELAY_RATE_POLICIES = {
+  presenceHost: {
+    capacity: 3,
+    name: "cloudflare-presence-host",
+    refillIntervalMs: 30_000,
+  },
   enrollmentHost: {
     capacity: 3,
     name: "enrollment-host",

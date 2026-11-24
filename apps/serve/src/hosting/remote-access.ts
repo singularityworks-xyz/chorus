@@ -38,6 +38,7 @@ export class HostRemoteAccess {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #queue: Promise<void> = Promise.resolve();
   #started = false;
+  #nextPresenceAt = 0;
   #closed = false;
 
   private constructor(
@@ -225,6 +226,7 @@ export class HostRemoteAccess {
       }
       await this.#connector.stop();
       this.#started = false;
+      this.#nextPresenceAt = 0;
       this.#error = null;
     });
   }
@@ -278,6 +280,16 @@ export class HostRemoteAccess {
         ) {
           await this.#connector.start(connection);
           this.#started = true;
+        }
+        if (
+          this.#installation?.ingressProvider === "cloudflare" &&
+          this.#enrollment &&
+          this.#connector?.status().state === "ready" &&
+          Date.now() >= this.#nextPresenceAt
+        ) {
+          this.#nextPresenceAt = Date.now() + 25_000 + Math.random() * 5000;
+          await this.#enrollment.reportPresence();
+          this.#error = null;
         }
       })
         .catch((error: unknown) => {

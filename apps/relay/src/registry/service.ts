@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS relay_rate_limit_buckets (
 CREATE INDEX IF NOT EXISTS relay_rate_limit_buckets_expiry ON relay_rate_limit_buckets(expires_at);
 ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS ingress_provider TEXT NOT NULL DEFAULT 'frp';
 ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS ready BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS cloudflare_seen_at TIMESTAMPTZ;
 ALTER TABLE relay_hosts DROP CONSTRAINT IF EXISTS relay_hosts_ingress_provider_check;
 ALTER TABLE relay_hosts ADD CONSTRAINT relay_hosts_ingress_provider_check CHECK(ingress_provider IN ('frp','cloudflare'));
 ALTER TABLE relay_enrollments ADD COLUMN IF NOT EXISTS origin_port INTEGER NOT NULL DEFAULT 2080;
@@ -165,7 +166,11 @@ export class RelayRegistry {
 
   async listHosts(accountId: string): Promise<RelayHost[]> {
     const result = await this.pool.query(
-      "SELECT h.*, EXISTS(SELECT 1 FROM relay_connections c WHERE c.host_id=h.host_id AND c.last_seen > now() - interval '45 seconds') AS online FROM relay_hosts h WHERE account_id=$1 AND NOT revoked AND ready ORDER BY created_at",
+      `SELECT h.*, CASE WHEN h.ingress_provider='cloudflare'
+        THEN COALESCE(h.cloudflare_seen_at > now() - interval '75 seconds', FALSE)
+        ELSE EXISTS(SELECT 1 FROM relay_connections c WHERE c.host_id=h.host_id AND c.last_seen > now() - interval '45 seconds')
+       END AS online
+       FROM relay_hosts h WHERE account_id=$1 AND NOT revoked AND ready ORDER BY created_at`,
       [accountId]
     );
     return hostRowSchema.array().parse(result.rows);
