@@ -18,11 +18,9 @@ XDG roots. Mount registered repositories
 separately. Unmanaged deployments supply `CHORUS_TOKEN` through a protected
 deployment secret. Managed native releases use the private entry described below.
 
-This is packaging groundwork, **not a deployable relay quickstart yet**. Cloudflare
-API provisioning and the native `cloudflared` supervisor are implemented, but
-release artifacts, remote browser pairing, certificate and mobile acceptance
-remain required. Do not publish engine ports or reuse a wildcard TLS private key
-across hosts.
+Use the native production topology below for the Cloudflare pilot. The split
+container topology still needs end-to-end acceptance. Keep engine ports private
+and TLS keys specific to their host.
 
 ## Container qualification
 
@@ -80,12 +78,24 @@ For a Cloudflare deployment, set `ingressProvider` to `cloudflare` in the
 installation definition and match it to `RELAY_INGRESS_PROVIDER` on the relay.
 Cloudflare-managed hosts also require the official `cloudflared` executable and
 `cloudflared: {version: "2025.4.0", sha256: <reviewed digest>}` in the manifest.
-The installed version must be 2025.4.0 or newer for token-file support. The
-current native release packaging does not yet ship this optional binary, so the
-host preflight rejects a Cloudflare installation until the release pipeline does.
-`cloudflared` connects outbound on UDP or TCP port 7844; no inbound host port is
-needed. The connector writes its tunnel token to a private file and runs with
-automatic updates disabled so release verification stays in control.
+The installed version must be 2025.4.0 or newer for
+[token-file support](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/run-parameters/#token-file).
+On each target platform and architecture, place the reviewed executables and
+their reviewed manifest in a staging directory, then build the connector
+directory for the native installer:
+
+```sh
+bun scripts/package-cloudflare-connectors.ts reviewed-connectors release/connectors
+```
+
+Use an existing output parent and a new destination. The packager verifies the
+input and copies only Caddy, cloudflared, and the manifest. Point
+`binaryDirectory` at the installed directory. The installer owns that directory
+and should keep it read-only for the running Chorus process. The packaging command
+does not publish an installer.
+
+Open [outbound port 7844 on UDP and TCP](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/).
+The connector writes its token to a private file and disables automatic updates.
 
 The vault, wrapping key, journal and Caddy certificate storage stay under the
 user's private `DATA_DIR/host`. Active frpc configuration contains its scoped
@@ -98,10 +108,11 @@ tunnel listener was started; real transport and certificate acceptance remain op
 
 In Settings → Devices → Internet access, the user names and approves their
 computer with a Google/GitHub account, compares its signing fingerprint and waits
-for verified HTTPS readiness. QR/manual browser pairing is still being built;
-the current local device-code screen does not yet authorize a remote browser.
-Pause/resume persists locally. The laptop must stay awake. Moving the workspace
-to another host is not implemented yet.
+for verified HTTPS readiness. Select **Connect another device**, then scan the
+QR or enter its code on the account pairing page. Sign in with the account
+that approved the host and confirm the computer name. The browser can bookmark
+the host address and return while its device session remains valid. The host
+must stay awake and connected. Pause and resume keep the same address.
 
 ## Local entry in managed native releases
 

@@ -13,13 +13,10 @@ the relay VPS does not carry that user's workspace traffic.
 
 ## Status
 
-Implementation is in progress. This is not yet a public deployment quickstart.
-Cloudflare tunnel and DNS provisioning, shared provider limits, and host-side
-`cloudflared` supervision are implemented. Remote browser pairing, binary
-packaging, real Cloudflare acceptance, tunnel readiness under failure, mobile
-acceptance and the security assessment remain release gates. Do not open public
-registration before these pass. Existing frp routing and CA renewal also remain
-release gates for frp deployments.
+The Cloudflare pilot includes tunnel and DNS provisioning, signed host
+readiness, account pairing, browser sessions, and connector packaging. Qualify a
+signed native installer, real Cloudflare transport, mobile pairing, and the
+staging load targets before opening public registration.
 
 ### PostgreSQL qualification
 
@@ -33,7 +30,7 @@ transactions; it is not a 100-tunnel throughput measurement.
 The suite is opt-in via `CHORUS_TEST_POSTGRES_URL`, restricted to a loopback
 database named `chorus_relay_test` with no URL query overrides. It creates and
 removes a random private schema, and never discovers or clears an operator's
-database. Run `bun test ./apps/relay/src/postgres.integration.test.ts
+database. Run `bun test ./apps/relay/src/testing/postgres.integration.test.ts
 ./apps/relay/src/testing/postgres.test.ts` against an isolated test instance.
 Nine tests pass; three repeated runs pass 27 tests/294 assertions. Schema cleanup
 was verified. Normal unit runs skip these integration cases without that explicit
@@ -66,9 +63,48 @@ reservations, so a failed cleanup does not silently spend capacity twice.
 [Tunnel capacity](https://developers.cloudflare.com/tunnel/features/tunnels-for-platforms/)
 · [DNS record quotas](https://developers.cloudflare.com/dns/manage-dns-records/)
 
-The account and connect domains and `*.RELAY_HOSTS_DOMAIN` resolve to the relay.
-Use a separate registered domain for user hostnames. Obtain enough certificate
-issuance capacity for unique host keys before public signup.
+For Cloudflare ingress, point the account hostname at the relay VPS. Put the
+host subdomain in the configured Cloudflare zone and let the relay create
+individual proxied CNAME records there. Use hostnames that the zone's edge
+certificate covers and verify HTTPS on the first provisioned name. Keep the
+account domain isolated from user hostnames.
+
+On a Cloudflare-only relay, terminate account HTTPS in Caddy and proxy to
+`127.0.0.1:8081`. For a DNS-only account hostname connected directly to this
+Caddy listener, set `header_up X-Real-IP {remote_host}` so client-supplied
+addresses cannot set their own rate limit key. If an edge proxy sits in front,
+configure trusted client IP handling for that proxy before accepting traffic.
+Keep PostgreSQL and the relay app private. frp routing is only needed for frp
+hosts.
+
+## Pilot and rollback
+
+1. Migrate PostgreSQL and run the relay behind account HTTPS. Confirm that
+   signup works in the configured OAuth providers and Turnstile.
+2. Package the native connector for one laptop and one VPS. Enable internet
+   access, compare the fingerprint, approve each host, and wait until it is
+   online in the directory. On a phone using cellular data, pair once by QR and
+   once by manual code in fresh browser sessions. Bookmark the host and return.
+3. Confirm live board updates, disconnect and reconnect the phone, sleep and
+   wake the laptop, restart the host, and revoke a browser from Devices. Remove
+   a test host and confirm that both its DNS record and tunnel are gone in
+   Cloudflare. Exercise an expired code, an incorrect account, and repeated
+   requests from a shared address.
+4. Record connect time, reconnect time, the provider cleanup backlog, and
+   rate limit denials by operation. Start with two test hosts, then 10 accounts.
+   Advance to 25 and 100 only after the previous group can pair, reconnect, and
+   remove hosts cleanly, and the actual DNS and tunnel budgets can cover it.
+
+Set `RELAY_ENROLLMENT_MODE=paused` and restart the relay to pause new enrollments
+and approvals. Provisioning already underway can finish. Pairing existing hosts
+and removing hosts remain available. If a host must be taken offline, use
+**Pause internet access** on that machine or remove it from the account portal.
+Preserve host workspace storage and the host vault when rolling back a build.
+
+### frp compatibility deployment
+
+For frp, the account and connect domains and `*.RELAY_HOSTS_DOMAIN` resolve to the
+relay. Obtain sufficient certificate issuance capacity for unique host keys.
 
 Build the relay portal with `bun run --cwd apps/relay build`, explicitly migrate
 with `bun apps/relay/src/migrate.ts`, and render proxy configuration with
