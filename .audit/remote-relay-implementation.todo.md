@@ -4,7 +4,7 @@
 
 - [x] Read the poteto-mode Principles section and relevant pstack workflows.
 - [x] Define completion: existing frp users remain compatible; opted-in Cloudflare hosts use a single stable HTTPS origin; QR and manual pairing end in one host session; live state catches up safely; revoke/remove closes access; quotas and abuse budgets work across workers.
-- [x] Scope: seven implementation units from the saved plan. Largest risks are Cloudflare provider reconciliation, host credential lifecycle, and pairing/session idempotence. Real Cloudflare acceptance needs staging credentials and a disposable DNS zone; mobile acceptance needs physical iOS and Android devices.
+- [x] Scope: eight implementation units from the saved plan. Largest risks are Cloudflare provider reconciliation, host credential lifecycle, and pairing/session idempotence. Real Cloudflare acceptance needs staging credentials and a disposable DNS zone; mobile acceptance needs physical iOS and Android devices.
 - [x] Rigor: high because this changes internet-facing authentication, account-owned provider resources, and existing paired sessions.
 
 ## Phase B: Design the workflow
@@ -19,7 +19,7 @@
 - [x] 1. Lock down the managed host gateway and keep legacy frp behavior. Focused auth and route tests pass; Caddy binary adaptation and HTTPS acceptance remain for staging.
 - [x] 2. Add durable Cloudflare provisioning, DNS quota reservation, and cleanup. Provider operations are deterministic and retryable; real Cloudflare API and zone quota acceptance remain for staging.
 - [x] 3. Run cloudflared safely and verify public readiness. Connector selection, binary integrity checks, private token files, and public-host probing are implemented; release packaging and outbound 7844 acceptance remain release gates.
-- [x] 4. Add relay-side QR/manual claims, signed host proofs, and shared pairing budgets. Contract and provider tests plus repository checks pass; PostgreSQL integration remains skipped without `CHORUS_TEST_POSTGRES_URL`.
+- [x] 4. Add relay-side QR/manual claims, signed host proofs, shared pairing budgets, and safe retries for completed browser handoffs. Contract tests and repository checks pass; PostgreSQL integration remains skipped without `CHORUS_TEST_POSTGRES_URL`.
 - [ ] 5. Add host credential handoff and idempotent session issuance.
 - [ ] 6. Add account portal pairing and machine UI.
 - [ ] 7. Fix live-board identity, reconnect, and abuse budgets.

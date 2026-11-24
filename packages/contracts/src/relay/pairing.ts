@@ -70,6 +70,7 @@ export const relayPairingClaimRequestSchema = z.strictObject({
 });
 
 export const relayPairingClaimResponseSchema = z.strictObject({
+  complete: z.boolean(),
   expiresAt: z.number().int().positive(),
   handoff: z.string().regex(/^[a-f0-9]{64}$/),
   handoffUrl: z
@@ -78,7 +79,17 @@ export const relayPairingClaimResponseSchema = z.strictObject({
       (value) => URL.canParse(value) && new URL(value).protocol === "https:"
     ),
   hostId: hostIdSchema,
+  intentId: z.uuid(),
   label: z.string().min(1).max(80),
+});
+
+export const relayHostPairingIntentResultSchema = z.strictObject({
+  expiresAt: z.number().int().positive(),
+});
+
+export const hostPairingRedeemRequestSchema = z.strictObject({
+  handoff: z.string().regex(/^[a-f0-9]{64}$/),
+  intentId: z.uuid(),
 });
 
 export const relayHostProofRequestSchema = z.strictObject({
@@ -117,6 +128,7 @@ export const relayHostPairingHandoffSchema = z.strictObject({
 });
 
 export const relayHostPairingHandoffResultSchema = z.strictObject({
+  complete: z.boolean(),
   expiresAt: z.number().int().positive(),
   intentId: z.uuid(),
 });

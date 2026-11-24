@@ -235,7 +235,8 @@ export class RelayPairing {
        JOIN relay_hosts h USING(host_id)
        WHERE c.continuation_digest=$1 AND c.expires_at > now()
          AND ((i.state='pending' AND i.expires_at > now())
-           OR (i.state='claimed' AND i.claim_expires_at > now()))
+           OR (i.state='claimed' AND i.claim_expires_at > now())
+           OR (i.state='complete' AND i.claim_continuation_digest=c.continuation_digest))
          AND h.ready AND NOT h.revoked
        LIMIT 1`,
       [continuationDigest]
@@ -270,10 +271,11 @@ export class RelayPairing {
          FROM relay_pairing_intents i JOIN relay_hosts h USING(host_id)
          WHERE (i.qr_digest=$1 OR i.manual_digest=$1)
            AND ((i.state='pending' AND i.expires_at > now())
-             OR (i.state='claimed' AND i.claim_expires_at > now()))
+             OR (i.state='claimed' AND i.claim_expires_at > now())
+             OR (i.state='complete' AND i.claim_continuation_digest=$2))
            AND NOT h.revoked AND h.ready
          FOR UPDATE OF i,h`,
-        [secretDigest]
+        [secretDigest, continuationDigest]
       );
       const intent = pairingIntentRowSchema.safeParse(found.rows[0]);
       if (!intent.success || intent.data.accountId !== accountId) {
@@ -307,11 +309,12 @@ export class RelayPairing {
         );
         return this.#claimResponse(intent.data, handoff, expiresAt.getTime());
       }
+      const completed = intent.data.state === "complete";
       if (
-        intent.data.state !== "claimed" ||
+        (intent.data.state !== "claimed" && !completed) ||
         intent.data.claimContinuationDigest !== continuationDigest ||
         !intent.data.claimExpiresAt ||
-        intent.data.claimExpiresAt.getTime() <= this.#now()
+        (!completed && intent.data.claimExpiresAt.getTime() <= this.#now())
       ) {
         throw new RelayPairingError();
       }
@@ -347,7 +350,7 @@ export class RelayPairing {
          WHERE intent_id=$1 AND host_id=$2 AND state='claimed'
            AND handoff_digest=$4 AND claim_expires_at > now()
            AND (host_browser_digest IS NULL OR host_browser_digest=$3)
-         RETURNING claim_expires_at AS "expiresAt"`,
+         RETURNING claim_expires_at AS "expiresAt",state`,
         [
           payload.intentId,
           proof.hostId,
@@ -357,9 +360,33 @@ export class RelayPairing {
       );
       const expiresAt = result.rows[0]?.expiresAt;
       if (!expiresAt) {
-        throw new RelayPairingError();
+        const completed = await client.query<{ expiresAt: Date }>(
+          `SELECT claim_expires_at AS "expiresAt"
+           FROM relay_pairing_intents
+           WHERE intent_id=$1 AND host_id=$2 AND state='complete'
+             AND handoff_digest=$3 AND host_browser_digest=$4`,
+          [
+            payload.intentId,
+            proof.hostId,
+            this.#digest("handoff", payload.handoff),
+            browserDigest,
+          ]
+        );
+        const completedExpiresAt = completed.rows[0]?.expiresAt;
+        if (!completedExpiresAt) {
+          throw new RelayPairingError();
+        }
+        return {
+          complete: true,
+          expiresAt: completedExpiresAt.getTime(),
+          intentId: payload.intentId,
+        };
       }
-      return { expiresAt: expiresAt.getTime(), intentId: payload.intentId };
+      return {
+        complete: false,
+        expiresAt: expiresAt.getTime(),
+        intentId: payload.intentId,
+      };
     });
   }
 
@@ -482,10 +509,12 @@ export class RelayPairing {
   ) {
     const origin = `https://${intent.hostname}`;
     return {
+      complete: intent.state === "complete",
       expiresAt,
       handoff,
-      handoffUrl: `${origin}/auth/pairing#${handoff}`,
+      handoffUrl: `${origin}/auth/pairing#${intent.intentId}.${handoff}`,
       hostId: intent.hostId,
+      intentId: intent.intentId,
       label: intent.label,
     };
   }

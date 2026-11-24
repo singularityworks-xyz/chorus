@@ -431,6 +431,20 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
       )
     ).toEqual({ complete: true });
     expect(
+      await pairing.verifyHandoff(
+        hostRequest("/v1/hosts/pairing/verify", handoffPayload)
+      )
+    ).toMatchObject({ complete: true, intentId });
+    const retriedClaim = await pairing.claim(
+      { continuation: continuation.continuation },
+      account.id
+    );
+    expect(retriedClaim).toMatchObject({
+      complete: true,
+      handoff: claim.handoff,
+      handoffUrl: claim.handoffUrl,
+    });
+    expect(
       await pairing.completeHandoff(
         hostRequest("/v1/hosts/pairing/complete", completePayload)
       )
