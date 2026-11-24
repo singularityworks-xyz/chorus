@@ -222,8 +222,23 @@ describe("Cloudflare tunnel provisioning", () => {
       hostname,
       originPort: 2080,
     });
+    const provisionCalls = testFixture.calls.length;
     await testFixture.provider.remove(hostId, hostname);
     expect(testFixture.records).toEqual([]);
+    const cleanup = testFixture.calls
+      .slice(provisionCalls)
+      .filter(({ method }) => method !== "GET");
+    expect(
+      cleanup.map(({ method, path }) => `${method} ${path.split("/").at(-1)}`)
+    ).toEqual([
+      "PUT configurations",
+      "DELETE connections",
+      "DELETE dns-record-1",
+      `DELETE ${tunnelId}`,
+    ]);
+    expect(JSON.parse(cleanup[0]?.body ?? "{}")).toEqual({
+      config: { ingress: [{ service: "http_status:404" }] },
+    });
     expect(
       testFixture.calls.some(
         (call) => call.method === "DELETE" && call.path.endsWith(`/${tunnelId}`)

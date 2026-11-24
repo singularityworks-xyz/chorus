@@ -101,6 +101,14 @@ and removing hosts remain available. If a host must be taken offline, use
 **Pause internet access** on that machine or remove it from the account portal.
 Preserve host workspace storage and the host vault when rolling back a build.
 
+The updated Cloudflare host must renew its authorization with the account relay
+to keep serving remote traffic. If renewals fail for 90 seconds, the host stops
+its remote connector and keeps serving locally. Removing a host takes effect
+in the registry before provider cleanup. The directory shows **Removing access**
+while cleanup is pending, and the reservation counts toward quota until cleanup
+succeeds. Retain the Cloudflare credentials on a relay switched back to frp
+until its remaining Cloudflare hosts have been removed.
+
 ### frp compatibility deployment
 
 For frp, the account and connect domains and `*.RELAY_HOSTS_DOMAIN` resolve to the

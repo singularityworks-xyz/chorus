@@ -15,6 +15,47 @@ import { HostEnrollmentClient } from "./enrollment-client";
 import { HostVault } from "./vault";
 
 describe("host credential vault", () => {
+  test("keeps the enrollment delivery secret until the relay confirms expiry", async () => {
+    const root = mkdtempSync(join(tmpdir(), "chorus-enrollment-vault-"));
+    const vault = await HostVault.open(join(root, "host"));
+    const fetchRelay = spyOn(globalThis, "fetch");
+    const accountOrigin = "https://accounts.example.com";
+    const enrollmentId = crypto.randomUUID();
+    const expiresAt = Date.now() - 1000;
+    try {
+      const client = new HostEnrollmentClient(
+        {
+          accountOrigin,
+          hostsDomain: "hosts.example.net",
+          tunnelOrigin: "https://connect.example.com",
+        },
+        vault
+      );
+      vault.saveEnrollment({
+        enrollmentId,
+        expiresAt,
+        pollSecret: "a".repeat(64),
+        verificationUrl: `${accountOrigin}/enroll/${enrollmentId}`,
+      });
+      expect(client.challenge()).toBeNull();
+      fetchRelay.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      await expect(client.poll()).rejects.toThrow("relay_rejected");
+      expect(vault.enrollment()?.enrollmentId).toBe(enrollmentId);
+      fetchRelay.mockResolvedValueOnce(Response.json({ status: "pending" }));
+      expect(await client.poll()).toBe("pending");
+      fetchRelay.mockResolvedValueOnce(
+        Response.json({ code: "invalid_enrollment" }, { status: 409 })
+      );
+      await expect(client.poll()).rejects.toThrow("enrollment_expired");
+      expect(vault.enrollment()).toBeNull();
+    } finally {
+      fetchRelay.mockRestore();
+      vault.close();
+      if (resolve(root).startsWith(`${resolve(tmpdir())}${sep}`)) {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
   test("shows a pairing code only after the relay confirms it and can replace it", async () => {
     const root = mkdtempSync(join(tmpdir(), "chorus-pairing-vault-"));
     const vault = await HostVault.open(join(root, "host"));
