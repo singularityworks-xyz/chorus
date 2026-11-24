@@ -31,7 +31,7 @@
 
 - [x] Record important decisions, changes, and verification results in `.audit/remote-relay-implementation.tsv`.
 - [x] Audit the log against the current Codex session before handoff.
-- [ ] Get an independent review of the trail and implementation before calling the work complete.
+- [x] Get an independent review of the trail and implementation. GPT-6.2 Astra flagged stale rate limit entries and refresh recovery. The follow-up adds cleanup, a per-browser budget, a bounded retry window, and a return link. Verify same-tab recovery through the account portal on physical phones.
 
 ## Phase E: Verify and hand back
 
