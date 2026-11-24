@@ -110,6 +110,8 @@ export function createRelayApp(options: {
     )
     .get("/", () => renderPortal(config))
     .get("/sign-in", () => renderPortal(config))
+    .get("/pair", () => renderPortal(config, "pair"))
+    .get("/pair/sign-in", () => renderPortal(config, "pair-sign-in"))
     .get("/enroll/:id", ({ params }) => {
       z.uuid().parse(params.id);
       return renderPortal(config);

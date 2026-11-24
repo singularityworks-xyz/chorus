@@ -4,6 +4,8 @@ import {
   serializeHostPublicKey,
 } from "@chorus/contracts";
 import { z } from "zod";
+import { setupPairing } from "./pairing";
+import { button, element, json, message } from "./request";
 
 declare global {
   interface Window {
@@ -11,53 +13,34 @@ declare global {
   }
 }
 
-function element(id: string): HTMLElement {
-  const result = document.getElementById(id);
-  if (!result) {
-    throw new Error("Connection page is incomplete. Refresh to try again.");
-  }
-  return result;
-}
-
-function button(id: string): HTMLButtonElement {
-  const result = element(id);
-  if (!(result instanceof HTMLButtonElement)) {
-    throw new Error("Connection control is unavailable.");
-  }
-  return result;
-}
-
-function message(error: unknown): void {
-  element("status").textContent =
-    error instanceof Error
-      ? error.message
-      : "Could not complete this request. Try again.";
-}
-
-async function json<S extends z.ZodType>(
-  url: string,
-  schema: S,
-  options: RequestInit = {}
-): Promise<z.infer<S>> {
-  const response = await fetch(url, {
-    ...options,
-    cache: "no-store",
-    signal: AbortSignal.timeout(15_000),
-    headers: { "content-type": "application/json", ...options.headers },
-  });
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error("Sign in again to continue.");
-    }
-    if (response.status === 403) {
-      throw new Error("Sign out and sign in again before approving this host.");
-    }
-    throw new Error("Could not complete this request. Try again.");
-  }
-  return schema.parse(await response.json());
-}
-
 let captchaToken = "";
+let captchaLoaded = false;
+function showSignIn() {
+  element("sign-in").hidden = false;
+  if (!captchaLoaded) {
+    captchaLoaded = true;
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+    script.onerror = () =>
+      message(
+        new Error("Could not load the sign-in check. Refresh to try again.")
+      );
+    document.head.append(script);
+  }
+}
+
+async function signOut() {
+  await json("/api/auth/sign-out", z.object({ success: z.literal(true) }), {
+    method: "POST",
+    body: "{}",
+  });
+}
+
+const pairingSignIn = location.pathname === "/pair/sign-in";
+const pairing = document.getElementById("pair-form")
+  ? setupPairing(signOut)
+  : null;
+
 window.captchaReady = (token) => {
   captchaToken = token;
   button("github").disabled = false;
@@ -77,7 +60,8 @@ for (const provider of ["github", "google"]) {
           headers: { "x-captcha-response": captchaToken },
           body: JSON.stringify({
             provider,
-            callbackURL: location.origin + location.pathname,
+            callbackURL:
+              location.origin + (pairingSignIn ? "/pair" : location.pathname),
           }),
         }
       );
@@ -95,10 +79,7 @@ for (const provider of ["github", "google"]) {
 
 button("logout").onclick = async () => {
   try {
-    await json("/api/auth/sign-out", z.object({ success: z.literal(true) }), {
-      method: "POST",
-      body: "{}",
-    });
+    await signOut();
     location.assign("/");
   } catch (error) {
     message(error);
@@ -212,10 +193,24 @@ async function load(): Promise<void> {
   try {
     const session = await json(
       "/api/auth/get-session",
-      z.object({ user: z.object({ emailVerified: z.boolean() }) }).nullable()
+      z
+        .object({
+          user: z.object({ emailVerified: z.boolean(), email: z.string() }),
+        })
+        .nullable()
     );
+    if (pairing) {
+      await pairing.start(
+        session?.user.emailVerified ? session.user.email : null
+      );
+      return;
+    }
+    if (pairingSignIn && session?.user.emailVerified) {
+      location.replace("/pair");
+      return;
+    }
     if (!session?.user.emailVerified) {
-      element("sign-in").hidden = false;
+      showSignIn();
       element("status").textContent = "Sign in to continue.";
       return;
     }

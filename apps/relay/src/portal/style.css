@@ -71,3 +71,27 @@ a {
   outline: 2px solid #b4d1ff;
   outline-offset: 4px;
 }
+
+#pair-form label,
+#pair-code {
+  display: block;
+}
+
+#pair-code {
+  width: min(100%, 20rem);
+  min-height: 48px;
+  padding: 8px 12px;
+  margin: 8px 0;
+  font:
+    18px ui-monospace,
+    monospace;
+  color: inherit;
+  background: #212326;
+  border: 1px solid #797c84;
+  border-radius: 6px;
+}
+
+#pair-reset {
+  display: inline-block;
+  padding: 12px 0;
+}
