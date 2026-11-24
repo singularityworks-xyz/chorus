@@ -9,6 +9,7 @@ export * from "./hosting/transfer/review";
 export * from "./hosting/transfer/workspace";
 export * from "./notifications/contracts";
 export * from "./relay/contracts";
+export * from "./relay/pairing";
 export * from "./sessions/diff";
 export * from "./workspace/autocomplete";
 export * from "./workspace/base/boards";

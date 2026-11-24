@@ -35,6 +35,36 @@ export const RELAY_RATE_POLICIES = {
     name: "cloudflare-api-account",
     refillIntervalMs: 2500,
   },
+  pairingCreateHost: {
+    capacity: 3,
+    name: "pairing-create-host",
+    refillIntervalMs: 5 * 60_000,
+  },
+  pairingCreateAccount: {
+    capacity: 10,
+    name: "pairing-create-account",
+    refillIntervalMs: 60 * 60_000,
+  },
+  pairingContinuationSource: {
+    capacity: 12,
+    name: "pairing-continuation-source",
+    refillIntervalMs: 60_000,
+  },
+  pairingClaimAccount: {
+    capacity: 6,
+    name: "pairing-claim-account",
+    refillIntervalMs: 5 * 60_000,
+  },
+  pairingClaimIntent: {
+    capacity: 4,
+    name: "pairing-claim-intent",
+    refillIntervalMs: 5 * 60_000,
+  },
+  pairingHandoffHost: {
+    capacity: 30,
+    name: "pairing-handoff-host",
+    refillIntervalMs: 60_000,
+  },
 } as const satisfies Record<string, RelayRatePolicy>;
 
 export interface RelayRateDecision {

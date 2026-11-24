@@ -6,9 +6,16 @@ import {
   expect,
   test,
 } from "bun:test";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import {
+  createRelayPairingManualCode,
+  hostPublicKeySchema,
+  relayHostProofMessage,
+} from "@chorus/contracts";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import { RelayEnrollment } from "../enrollment/service";
+import { RelayPairing } from "../pairing/service";
 import { RELAY_RATE_POLICIES } from "../rate-limit/policies";
 import { PostgresRelayRateBucketStore } from "../rate-limit/postgres-store";
 import { SharedRelayRateLimiter } from "../rate-limit/shared";
@@ -34,7 +41,7 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
   }, 30_000);
   beforeEach(async () => {
     await database().registry.pool.query(
-      "TRUNCATE relay_connections, relay_hosts, relay_enrollments, relay_rate_limit_buckets"
+      "TRUNCATE relay_pairing_continuations, relay_host_proof_nonces, relay_pairing_intents, relay_connections, relay_hosts, relay_enrollments, relay_rate_limit_buckets"
     );
   });
 
@@ -333,6 +340,101 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     await expect(cloudflareEnrollment.poll(poll)).rejects.toThrow(
       "invalid_enrollment"
     );
+  }, 20_000);
+
+  test("claims a pairing code once and binds handoff retries to the same host browser", async () => {
+    const { registry, config, owner } = database();
+    const account = await owner();
+    const stranger = await owner();
+    const keys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const publicKey = hostPublicKeySchema.parse(
+      keys.publicKey.export({ format: "jwk" })
+    );
+    const hostId = crypto.randomUUID();
+    await registry.transaction(async (client) => {
+      await registry.reserveHost(client, {
+        accountId: account.id,
+        hostId,
+        label: "VPS",
+        publicKey,
+        ingressProvider: "cloudflare",
+        ready: true,
+      });
+    });
+    const pairing = new RelayPairing({
+      config,
+      registry,
+      sharedRateLimiter: new SharedRelayRateLimiter(
+        new PostgresRelayRateBucketStore(registry.pool),
+        config.authSecret
+      ),
+    });
+    const intentId = crypto.randomUUID();
+    const manualCode = createRelayPairingManualCode();
+    const qrSecret = randomBytes(32).toString("base64url");
+    const hostRequest = (path: string, payload: unknown) => {
+      const unsigned = {
+        hostId,
+        nonce: randomBytes(16).toString("hex"),
+        payload: JSON.stringify(payload),
+        timestamp: Date.now(),
+      };
+      const signature = sign(
+        "sha256",
+        Buffer.from(relayHostProofMessage(unsigned, "POST", path)),
+        { dsaEncoding: "ieee-p1363", key: keys.privateKey }
+      ).toString("base64url");
+      return { ...unsigned, signature };
+    };
+    const intent = await pairing.createIntent(
+      hostRequest("/v1/hosts/pairing", { intentId, manualCode, qrSecret })
+    );
+    expect(intent.expiresAt).toBeGreaterThan(Date.now());
+    const continuation = await pairing.createContinuation(
+      { method: "manual", code: manualCode.toLowerCase().replace("-", " ") },
+      "127.0.0.1"
+    );
+    await expect(
+      pairing.claim({ continuation: continuation.continuation }, stranger.id)
+    ).rejects.toThrow("invalid");
+    const claim = await pairing.claim(
+      { continuation: continuation.continuation },
+      account.id
+    );
+    expect(claim).toMatchObject({ hostId, label: "VPS" });
+    expect(new URL(claim.handoffUrl).hostname).toBe(
+      `h-${hostId.replaceAll("-", "")}.${config.hostsDomain}`
+    );
+
+    const browserAttempt = randomBytes(32).toString("hex");
+    const handoffPayload = { browserAttempt, handoff: claim.handoff, intentId };
+    const verified = await pairing.verifyHandoff(
+      hostRequest("/v1/hosts/pairing/verify", handoffPayload)
+    );
+    expect(verified).toMatchObject({ intentId });
+    await expect(
+      pairing.verifyHandoff(
+        hostRequest("/v1/hosts/pairing/verify", {
+          ...handoffPayload,
+          browserAttempt: randomBytes(32).toString("hex"),
+        })
+      )
+    ).rejects.toThrow("invalid");
+
+    const completePayload = {
+      ...handoffPayload,
+      deviceId: randomBytes(16).toString("hex"),
+    };
+    expect(
+      await pairing.completeHandoff(
+        hostRequest("/v1/hosts/pairing/complete", completePayload)
+      )
+    ).toEqual({ complete: true });
+    expect(
+      await pairing.completeHandoff(
+        hostRequest("/v1/hosts/pairing/complete", completePayload)
+      )
+    ).toEqual({ complete: true });
   }, 20_000);
 
   test("delivers a real PostgreSQL-backed machine grant once and rejects replay after revocation", async () => {

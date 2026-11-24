@@ -19,10 +19,11 @@
 - [x] 1. Lock down the managed host gateway and keep legacy frp behavior. Focused auth and route tests pass; Caddy binary adaptation and HTTPS acceptance remain for staging.
 - [x] 2. Add durable Cloudflare provisioning, DNS quota reservation, and cleanup. Provider operations are deterministic and retryable; real Cloudflare API and zone quota acceptance remain for staging.
 - [x] 3. Run cloudflared safely and verify public readiness. Connector selection, binary integrity checks, private token files, and public-host probing are implemented; release packaging and outbound 7844 acceptance remain release gates.
-- [ ] 4. Implement one QR/manual pairing protocol with idempotent session issuance.
-- [ ] 5. Add the account portal pairing and machine UI.
-- [ ] 6. Fix live-board identity, reconnect, and abuse budgets.
-- [ ] 7. Add packaging, operations, staging checks, and pilot controls.
+- [x] 4. Add relay-side QR/manual claims, signed host proofs, and shared pairing budgets. Contract and provider tests plus repository checks pass; PostgreSQL integration remains skipped without `CHORUS_TEST_POSTGRES_URL`.
+- [ ] 5. Add host credential handoff and idempotent session issuance.
+- [ ] 6. Add account portal pairing and machine UI.
+- [ ] 7. Fix live-board identity, reconnect, and abuse budgets.
+- [ ] 8. Add packaging, operations, staging checks, and pilot controls.
 - [x] Verify gateway, provider, and connector code units before continuing. Focused tests, `bun run check`, and `bun run check-types` pass; PostgreSQL integration cases were skipped because `CHORUS_TEST_POSTGRES_URL` is unset.
 
 ## Phase D: Keep the audit trail

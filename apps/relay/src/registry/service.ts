@@ -38,6 +38,41 @@ CREATE TABLE IF NOT EXISTS relay_enrollments (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS relay_enrollments_expiry ON relay_enrollments(expires_at);
+CREATE TABLE IF NOT EXISTS relay_pairing_intents (
+  intent_id UUID PRIMARY KEY,
+  host_id UUID NOT NULL REFERENCES relay_hosts(host_id) ON DELETE CASCADE,
+  qr_digest TEXT NOT NULL CHECK(length(qr_digest)=64),
+  manual_digest TEXT NOT NULL CHECK(length(manual_digest)=64),
+  state TEXT NOT NULL CHECK(state IN ('pending','claimed','complete','cancelled')),
+  expires_at TIMESTAMPTZ NOT NULL,
+  claim_continuation_digest TEXT,
+  handoff_digest TEXT,
+  claim_expires_at TIMESTAMPTZ,
+  host_browser_digest TEXT,
+  completed_device_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS relay_pairing_active_host ON relay_pairing_intents(host_id)
+  WHERE state IN ('pending','claimed');
+CREATE UNIQUE INDEX IF NOT EXISTS relay_pairing_active_qr_digest ON relay_pairing_intents(qr_digest)
+  WHERE state IN ('pending','claimed');
+CREATE UNIQUE INDEX IF NOT EXISTS relay_pairing_active_manual_digest ON relay_pairing_intents(manual_digest)
+  WHERE state IN ('pending','claimed');
+CREATE INDEX IF NOT EXISTS relay_pairing_intent_expiry ON relay_pairing_intents(expires_at);
+CREATE TABLE IF NOT EXISTS relay_pairing_continuations (
+  continuation_digest TEXT PRIMARY KEY CHECK(length(continuation_digest)=64),
+  secret_digest TEXT NOT NULL CHECK(length(secret_digest)=64),
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS relay_pairing_continuation_expiry ON relay_pairing_continuations(expires_at);
+CREATE TABLE IF NOT EXISTS relay_host_proof_nonces (
+  host_id UUID NOT NULL REFERENCES relay_hosts(host_id) ON DELETE CASCADE,
+  nonce_digest TEXT NOT NULL CHECK(length(nonce_digest)=64),
+  expires_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY(host_id,nonce_digest)
+);
+CREATE INDEX IF NOT EXISTS relay_host_proof_nonce_expiry ON relay_host_proof_nonces(expires_at);
 CREATE TABLE IF NOT EXISTS relay_rate_limit_buckets (
   bucket_key TEXT PRIMARY KEY CHECK(length(bucket_key) = 64),
   tokens DOUBLE PRECISION NOT NULL,

@@ -4,6 +4,11 @@ import { z } from "zod";
 import { INTERNAL_AUTH_HEADER, type RelayAuth } from "./auth/service";
 import type { RelayConfig } from "./config/relay-config";
 import type { RelayEnrollment } from "./enrollment/service";
+import {
+  RelayPairing,
+  RelayPairingError,
+  RelayPairingRateLimitError,
+} from "./pairing/service";
 import { renderPortal } from "./portal/handler";
 import { RelayRateLimiter } from "./rate-limit/limiter";
 import { RELAY_RATE_POLICIES } from "./rate-limit/policies";
@@ -26,6 +31,7 @@ export function createRelayApp(options: {
       new PostgresRelayRateBucketStore(registry.pool),
       config.authSecret
     );
+  const pairing = new RelayPairing({ config, registry, sharedRateLimiter });
   function rateLimitedResponse(retryAfterSeconds: number): Response {
     return Response.json(
       { code: "rate_limited" },
@@ -64,6 +70,11 @@ export function createRelayApp(options: {
         path !== "/v1/enrollments" &&
         path !== "/v1/enrollments/poll" &&
         path !== "/v1/enrollments/ack" &&
+        ![
+          "/v1/hosts/pairing",
+          "/v1/hosts/pairing/verify",
+          "/v1/hosts/pairing/complete",
+        ].includes(path) &&
         request.headers.get("origin") !== config.accountOrigin
       ) {
         return Response.json({ code: "origin_rejected" }, { status: 403 });
@@ -73,6 +84,13 @@ export function createRelayApp(options: {
       if (error instanceof RelayRegistryError) {
         set.status = error.code === "host_not_found" ? 404 : 409;
         return { code: error.code };
+      }
+      if (error instanceof RelayPairingRateLimitError) {
+        return rateLimitedResponse(error.retryAfterSeconds);
+      }
+      if (error instanceof RelayPairingError) {
+        set.status = 404;
+        return { code: "pairing_unavailable" };
       }
       if (error instanceof z.ZodError) {
         set.status = 400;
@@ -160,6 +178,25 @@ export function createRelayApp(options: {
     })
     .post("/v1/enrollments/poll", ({ body }) => enrollment.poll(body))
     .post("/v1/enrollments/ack", ({ body }) => enrollment.poll(body, true))
+    .post("/v1/pairing/continuations", ({ body, request }) =>
+      pairing.createContinuation(
+        body,
+        request.headers.get("x-real-ip") ?? "unknown"
+      )
+    )
+    .post("/v1/pairing/claim", async ({ body, request, set }) => {
+      const session = await account(request);
+      if (!session) {
+        set.status = 401;
+        return { code: "unauthorized" };
+      }
+      return pairing.claim(body, session.user.id);
+    })
+    .post("/v1/hosts/pairing", ({ body }) => pairing.createIntent(body))
+    .post("/v1/hosts/pairing/verify", ({ body }) => pairing.verifyHandoff(body))
+    .post("/v1/hosts/pairing/complete", ({ body }) =>
+      pairing.completeHandoff(body)
+    )
     .get("/v1/enrollments/:id", async ({ request, params, set }) => {
       if (!(await account(request))) {
         set.status = 401;
