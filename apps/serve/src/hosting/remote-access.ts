@@ -127,6 +127,10 @@ export class HostRemoteAccess {
     }
   }
 
+  get accountOrigin(): string | null {
+    return this.#installation?.operator.accountOrigin ?? null;
+  }
+
   status(): HostRemoteStatus {
     const connector = this.#connector?.status();
     const challenge = this.#enrollment?.challenge() ?? null;
@@ -135,7 +139,7 @@ export class HostRemoteAccess {
       state: challenge ? "enrolling" : (connector?.state ?? "disabled"),
       error: this.#error ?? connector?.error ?? null,
       publicOrigin: connector?.publicOrigin ?? null,
-      accountOrigin: this.#installation?.operator.accountOrigin ?? null,
+      accountOrigin: this.accountOrigin,
       challenge,
       pairing: this.#enrollment?.pairing() ?? null,
       enrolled: this.#vault ? this.#vault.connection() !== null : false,

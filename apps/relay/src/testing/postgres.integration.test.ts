@@ -459,6 +459,15 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
         hostRequest("/v1/hosts/pairing/complete", completePayload)
       )
     ).toEqual({ complete: true });
+    await registry.pool.query(
+      "UPDATE relay_pairing_intents SET claim_expires_at=now()-interval '9 minutes' WHERE intent_id=$1",
+      [intentId]
+    );
+    await expect(
+      pairing.verifyHandoff(
+        hostRequest("/v1/hosts/pairing/verify", handoffPayload)
+      )
+    ).rejects.toThrow();
   }, 20_000);
 
   test("delivers a real PostgreSQL-backed machine grant once and rejects replay after revocation", async () => {

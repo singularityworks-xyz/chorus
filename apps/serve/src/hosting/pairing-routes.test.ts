@@ -35,6 +35,7 @@ describe("remote browser pairing routes", () => {
     const registry = new SessionRegistry(store.meta, TOKEN);
     const completions: string[] = [];
     const remote = {
+      accountOrigin: "https://accounts.example.com",
       acceptsPairingRequest(request: Request, allowMissingOrigin = true) {
         const origin = request.headers.get("origin");
         return (
@@ -81,7 +82,9 @@ describe("remote browser pairing routes", () => {
       }
       expect(page.headers.get("cache-control")).toContain("no-store");
       expect(page.headers.get("referrer-policy")).toBe("no-referrer");
-      expect(await page.text()).toContain("history.replaceState");
+      const pageHtml = await page.text();
+      expect(pageHtml).toContain("history.replaceState");
+      expect(pageHtml).toContain('href="https://accounts.example.com/pair"');
       const setCookie = page.headers.get("set-cookie") ?? "";
       expect(setCookie).toContain("SameSite=Lax");
       const attempt = setCookie.match(ATTEMPT_COOKIE_PATTERN)?.[1];

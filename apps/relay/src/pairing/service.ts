@@ -384,6 +384,7 @@ export class RelayPairing {
           `SELECT claim_expires_at AS "expiresAt"
            FROM relay_pairing_intents
            WHERE intent_id=$1 AND host_id=$2 AND state='complete'
+             AND claim_expires_at + INTERVAL '8 minutes' > now()
              AND handoff_digest=$3 AND host_browser_digest=$4`,
           [
             payload.intentId,
@@ -434,7 +435,8 @@ export class RelayPairing {
          WHERE intent_id=$1 AND host_id=$2 AND handoff_digest=$3
            AND host_browser_digest=$4
            AND ((state='claimed' AND claim_expires_at > now())
-             OR (state='complete' AND completed_device_id=$5))
+             OR (state='complete' AND completed_device_id=$5
+               AND claim_expires_at + INTERVAL '8 minutes' > now()))
          RETURNING intent_id`,
         [
           payload.intentId,

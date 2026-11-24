@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import {
   hostPairingRedeemRequestSchema,
   REMOTE_INGRESS_HEADER,
+  relayHttpsOriginSchema,
 } from "@chorus/contracts";
 import { Elysia } from "elysia";
 import { LoginRateLimiter } from "../auth/brute-force";
@@ -19,12 +20,14 @@ import { RemoteConnectionError } from "./enrollment-client";
 const ATTEMPT_COOKIE = "__Host-chorus_pair_attempt";
 const ATTEMPT_SHAPE = /^[a-f0-9]{64}$/;
 const ATTEMPT_TTL_SECONDS = 600;
+const RATE_WINDOW_MS = 60_000;
 
 interface HostPairingGateway {
   acceptsPairingRequest(
     request: Request,
     allowMissingOrigin?: boolean
   ): boolean;
+  readonly accountOrigin: string | null;
   completePairingHandoff(input: unknown): Promise<void>;
   verifyPairingHandoff(input: unknown): Promise<unknown>;
 }
@@ -47,12 +50,16 @@ function attemptCookie(value: string): string {
   return `${ATTEMPT_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${ATTEMPT_TTL_SECONDS}`;
 }
 
-function pairingPage(nonce: string): Response {
+function pairingPage(nonce: string, accountOrigin: string | null): Response {
+  const parsed = relayHttpsOriginSchema.safeParse(accountOrigin);
+  const back = parsed.success
+    ? `<p><a href="${new URL("/pair", parsed.data).href}">Return to account pairing</a></p>`
+    : "";
   return new Response(
     `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Connect to Chorus</title><style nonce="${nonce}">
 :root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#101114;color:#f4f4f5}body{min-height:100vh;margin:0;display:grid;place-items:center;padding:24px;box-sizing:border-box}main{width:min(100%,420px);padding:28px;border:1px solid #ffffff20;background:#17181c}p{color:#c5c5cd}button{min-height:44px;padding:8px 16px;border:1px solid #ffffff40;background:#24262c;color:inherit;font:inherit;cursor:pointer}button:disabled{opacity:.55;cursor:wait}#status{min-height:3em}
-</style></head><body><main><p>CHORUS / SECURE CONNECTION</p><h1>Connect this browser</h1><p id="status" role="status" aria-live="polite">Checking the connection…</p><button id="retry" type="button" hidden>Try again</button></main>
+</style></head><body><main><h1>Connect this browser</h1><p id="status" role="status" aria-live="polite">Checking the connection…</p><button id="retry" type="button" hidden>Try again</button>${back}</main>
 <script nonce="${nonce}">
 const statusNode=document.getElementById("status");
 const retryButton=document.getElementById("retry");
@@ -100,7 +107,15 @@ export function createHostPairingRoutes(options: {
   registry: SessionRegistry;
   token: string;
 }) {
-  const limiter = new LoginRateLimiter({ maxAttempts: 20, windowMs: 60_000 });
+  const limiter = new LoginRateLimiter({
+    maxAttempts: 20,
+    windowMs: RATE_WINDOW_MS,
+  });
+  const attempts = new LoginRateLimiter({
+    maxAttempts: 10,
+    windowMs: RATE_WINDOW_MS,
+  });
+  let nextPruneAt = 0;
   return new Elysia({ serve: { maxRequestBodySize: 2048 } })
     .onRequest(({ request, set }) => {
       if (new URL(request.url).pathname.startsWith("/auth/pairing")) {
@@ -139,7 +154,7 @@ export function createHostPairingRoutes(options: {
         attempt = randomBytes(32).toString("hex");
         set.headers["set-cookie"] = attemptCookie(attempt);
       }
-      return pairingPage(crypto.randomUUID());
+      return pairingPage(crypto.randomUUID(), options.remote.accountOrigin);
     })
     .post("/auth/pairing/redeem", async ({ request, server, set }) => {
       set.headers["cache-control"] = "no-store";
@@ -154,8 +169,13 @@ export function createHostPairingRoutes(options: {
         isIP(cloudflareIp)
           ? cloudflareIp
           : clientIp(server ?? null, request);
-      if (limiter.isBlocked(source) === "rate-limited") {
+      const now = Date.now();
+      if (now >= nextPruneAt) {
+        nextPruneAt = now + RATE_WINDOW_MS;
         limiter.prune();
+        attempts.prune();
+      }
+      if (limiter.isBlocked(source) === "rate-limited") {
         set.status = 429;
         set.headers["retry-after"] = "60";
         return { code: "rate_limited" };
@@ -169,6 +189,12 @@ export function createHostPairingRoutes(options: {
         set.status = 404;
         return { code: "pairing_unavailable" };
       }
+      if (attempts.isBlocked(browserAttempt) === "rate-limited") {
+        set.status = 429;
+        set.headers["retry-after"] = "60";
+        return { code: "rate_limited" };
+      }
+      attempts.recordFailure(browserAttempt);
       const handoff = { ...body.data, browserAttempt };
       await options.remote.verifyPairingHandoff(handoff);
       const deviceId = options.registry.pairingDeviceId({
