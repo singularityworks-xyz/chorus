@@ -294,7 +294,7 @@ export class ChorusSync {
         ),
         status: "offline",
       });
-      this.#scheduleReconnect();
+      this.#scheduleReconnect(closeEvent.code === 1013 ? 5000 : 0);
     };
   }
 
@@ -497,7 +497,7 @@ export class ChorusSync {
     }
   }
 
-  #scheduleReconnect(): void {
+  #scheduleReconnect(minimumDelay = 0): void {
     if (!this.#started || this.#state.status === "auth-expired") {
       return;
     }
@@ -505,7 +505,7 @@ export class ChorusSync {
       return;
     }
 
-    const delay = this.#backoff.next();
+    const delay = Math.max(this.#backoff.next(), minimumDelay);
     const schedule = this.#deps.schedule ?? defaultSchedule;
 
     this.#reconnectHandle = schedule(() => {
