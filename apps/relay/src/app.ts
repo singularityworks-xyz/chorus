@@ -165,6 +165,9 @@ export function createRelayApp(options: {
       return { revoked: true };
     })
     .post("/v1/enrollments", async ({ body, request }) => {
+      if (config.enrollmentMode === "paused") {
+        return Response.json({ code: "enrollment_paused" }, { status: 503 });
+      }
       const input = relayEnrollmentRequestSchema.parse(body);
       const source = request.headers.get("x-real-ip") ?? "unknown";
       for (const [policy, principal] of [
@@ -215,6 +218,10 @@ export function createRelayApp(options: {
       if (Date.now() - session.session.createdAt.getTime() > 600_000) {
         set.status = 403;
         return { code: "reauthentication_required" };
+      }
+      if (config.enrollmentMode === "paused") {
+        set.status = 503;
+        return { code: "enrollment_paused" };
       }
       const budget = await sharedRateLimiter.consume(
         RELAY_RATE_POLICIES.hostApprovalAccount,

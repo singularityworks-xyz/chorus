@@ -21,6 +21,7 @@ const commonConfigSchema = relayOperatorConfigSchema.extend({
   maxHostsPerAccount: z.coerce.number().int().min(1).max(20),
   maxCloudflareTunnels: z.coerce.number().int().min(1).max(1000),
   maxPendingEnrollments: z.coerce.number().int().min(1).max(10_000),
+  enrollmentMode: z.enum(["open", "paused"]),
   turnstileSecret: z.string().min(1),
   turnstileSiteKey: z.string().min(1),
 });
@@ -102,6 +103,7 @@ export function loadRelayConfig(
     maxHostsPerAccount: env.RELAY_MAX_HOSTS_PER_ACCOUNT ?? 3,
     maxCloudflareTunnels: env.RELAY_MAX_CLOUDFLARE_TUNNELS ?? 150,
     maxPendingEnrollments: env.RELAY_MAX_PENDING_ENROLLMENTS ?? 300,
+    enrollmentMode: env.RELAY_ENROLLMENT_MODE ?? "open",
     ingressProvider: env.RELAY_INGRESS_PROVIDER ?? "frp",
     cloudflareAccountId: env.RELAY_CLOUDFLARE_ACCOUNT_ID,
     cloudflareApiToken: env.RELAY_CLOUDFLARE_API_TOKEN,

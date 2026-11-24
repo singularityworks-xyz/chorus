@@ -77,6 +77,19 @@ describe("relay HTTP authorization", () => {
       expect(signIn.headers.get("content-security-policy")).toContain(
         "challenges.cloudflare.com"
       );
+      const pausedApp = createRelayApp({
+        auth,
+        registry,
+        enrollment,
+        config: { ...config, enrollmentMode: "paused" },
+      });
+      const paused = await pausedApp.handle(
+        new Request(`${config.accountOrigin}/v1/enrollments`, {
+          method: "POST",
+        })
+      );
+      expect(paused.status).toBe(503);
+      expect(await paused.json()).toEqual({ code: "enrollment_paused" });
     } finally {
       database.close();
       await pool.end();

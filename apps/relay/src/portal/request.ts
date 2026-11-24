@@ -65,6 +65,19 @@ export async function json<S extends z.ZodType>(
     );
   });
   if (!response.ok) {
+    if (response.status === 503) {
+      const body: unknown = await response.json().catch(() => null);
+      if (
+        body &&
+        typeof body === "object" &&
+        "code" in body &&
+        body.code === "enrollment_paused"
+      ) {
+        throw new Error(
+          "New computers are temporarily paused. Try again later."
+        );
+      }
+    }
     throw new PortalRequestError(
       response.status,
       response.headers.get("retry-after")
