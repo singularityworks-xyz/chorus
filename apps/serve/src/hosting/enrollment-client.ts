@@ -51,7 +51,7 @@ export class HostEnrollmentClient {
 
   pairing() {
     const current = this.#vault.pairingIntent();
-    return current && current.expiresAt > Date.now()
+    return current?.confirmed && current.expiresAt > Date.now()
       ? this.#pairingDisplay(current)
       : null;
   }
@@ -124,11 +124,17 @@ export class HostEnrollmentClient {
     return "approved";
   }
 
-  async beginPairing() {
+  async beginPairing(replace = false) {
     let intent = this.#vault.pairingIntent();
-    if (!intent || intent.expiresAt <= Date.now()) {
-      this.#vault.clearPairingIntent();
+    if (
+      !intent ||
+      intent.expiresAt <= Date.now() ||
+      (replace && intent.confirmed)
+    ) {
       intent = this.#vault.createPairingIntent();
+    }
+    if (intent.confirmed) {
+      return this.#pairingDisplay(intent);
     }
     const payload = {
       intentId: intent.intentId,
@@ -144,7 +150,7 @@ export class HostEnrollmentClient {
     ) {
       throw new RemoteConnectionError("relay_rejected");
     }
-    intent = { ...intent, expiresAt: result.expiresAt };
+    intent = { ...intent, confirmed: true, expiresAt: result.expiresAt };
     this.#vault.savePairingIntent(intent);
     return this.#pairingDisplay(intent);
   }

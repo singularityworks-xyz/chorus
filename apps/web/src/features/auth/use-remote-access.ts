@@ -79,14 +79,14 @@ export function useRemoteAccess() {
     }
   }
 
-  async function beginPairing() {
+  async function beginPairing(replace = false) {
     setBusy(true);
     setError(null);
     try {
       const response = await fetch("/api/hosting/remote/pairing", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: "{}",
+        body: JSON.stringify({ replace }),
         cache: "no-store",
         signal: AbortSignal.timeout(15_000),
       });

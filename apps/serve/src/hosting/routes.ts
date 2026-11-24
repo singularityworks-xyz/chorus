@@ -1,5 +1,6 @@
 import {
   hostEnrollmentBeginSchema,
+  hostPairingStartSchema,
   hostRemoteEnabledSchema,
 } from "@chorus/contracts";
 import { Elysia, status } from "elysia";
@@ -56,11 +57,15 @@ export function createRemoteAccessRoutes(options: {
       },
       { body: hostEnrollmentBeginSchema }
     )
-    .post("/hosting/remote/pairing", async ({ set }) => {
-      set.headers["cache-control"] = "no-store";
-      await options.remote.beginPairing();
-      return options.remote.status();
-    })
+    .post(
+      "/hosting/remote/pairing",
+      async ({ body, set }) => {
+        set.headers["cache-control"] = "no-store";
+        await options.remote.beginPairing(body.replace);
+        return options.remote.status();
+      },
+      { body: hostPairingStartSchema }
+    )
     .post(
       "/hosting/remote/connection",
       async ({ body, set }) => {

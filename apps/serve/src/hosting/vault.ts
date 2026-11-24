@@ -30,6 +30,7 @@ const identityKeySchema = hostIdentitySchema.extend({
   privateKey: z.string().min(1),
 });
 const pairingIntentSchema = z.strictObject({
+  confirmed: z.boolean().default(false),
   expiresAt: z.number().int().positive(),
   intentId: z.uuid(),
   manualCode: relayPairingManualCodeSchema,
@@ -201,6 +202,7 @@ export class HostVault {
 
   createPairingIntent(now = Date.now()): z.infer<typeof pairingIntentSchema> {
     const value = pairingIntentSchema.parse({
+      confirmed: false,
       expiresAt: now + 300_000,
       intentId: crypto.randomUUID(),
       manualCode: createRelayPairingManualCode(),

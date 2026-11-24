@@ -142,7 +142,7 @@ export class HostRemoteAccess {
     };
   }
 
-  beginPairing(): Promise<void> {
+  beginPairing(replace = false): Promise<void> {
     return this.#serialize(async () => {
       if (
         !(
@@ -154,7 +154,7 @@ export class HostRemoteAccess {
       ) {
         throw new RemoteConnectionError("relay_rejected");
       }
-      await this.#enrollment.beginPairing();
+      await this.#enrollment.beginPairing(replace);
       this.#error = null;
     });
   }

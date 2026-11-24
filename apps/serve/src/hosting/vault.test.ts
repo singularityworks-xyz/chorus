@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createPublicKey, verify } from "node:crypto";
 import {
   existsSync,
@@ -11,9 +11,50 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { relayHostProofMessage } from "@chorus/contracts";
+import { HostEnrollmentClient } from "./enrollment-client";
 import { HostVault } from "./vault";
 
 describe("host credential vault", () => {
+  test("shows a pairing code only after the relay confirms it and can replace it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "chorus-pairing-vault-"));
+    const vault = await HostVault.open(join(root, "host"));
+    const fetchRelay = spyOn(globalThis, "fetch");
+    try {
+      const enrollment = new HostEnrollmentClient(
+        {
+          accountOrigin: "https://accounts.example.com",
+          hostsDomain: "hosts.example.net",
+          tunnelOrigin: "https://connect.example.com",
+        },
+        vault
+      );
+      fetchRelay.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      await expect(enrollment.beginPairing()).rejects.toThrow("relay_rejected");
+      expect(enrollment.pairing()).toBeNull();
+      const pending = vault.pairingIntent();
+      if (!pending) {
+        throw new Error("Expected a durable pending pairing attempt");
+      }
+      const expiresAt = Date.now() + 250_000;
+      fetchRelay.mockResolvedValueOnce(Response.json({ expiresAt }));
+      const shown = await enrollment.beginPairing();
+      expect(shown.manualCode).toBe(pending.manualCode);
+      expect(enrollment.pairing()).toEqual(shown);
+      expect(await enrollment.beginPairing()).toEqual(shown);
+      expect(fetchRelay).toHaveBeenCalledTimes(2);
+
+      fetchRelay.mockResolvedValueOnce(Response.json({ expiresAt }));
+      const replacement = await enrollment.beginPairing(true);
+      expect(replacement.qrUrl).not.toBe(shown.qrUrl);
+      expect(enrollment.pairing()).toEqual(replacement);
+    } finally {
+      fetchRelay.mockRestore();
+      vault.close();
+      if (resolve(root).startsWith(`${resolve(tmpdir())}${sep}`)) {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
   test("protects credentials, retains identity across restarts, and never replaces corrupt wrapping material", async () => {
     const root = mkdtempSync(join(tmpdir(), "chorus-vault-"));
     const directory = join(root, "host");

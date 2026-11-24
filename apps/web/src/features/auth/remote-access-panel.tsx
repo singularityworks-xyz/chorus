@@ -228,16 +228,14 @@ function PairingCard({
           </div>
         </div>
       )}
-      {expired ? (
-        <button
-          className="border border-white/12 px-3 py-2 text-white/80 disabled:opacity-50"
-          disabled={busy}
-          onClick={onGenerate}
-          type="button"
-        >
-          {busy ? "Preparing…" : "Create new code"}
-        </button>
-      ) : null}
+      <button
+        className="border border-white/12 px-3 py-2 text-white/80 disabled:opacity-50"
+        disabled={busy}
+        onClick={onGenerate}
+        type="button"
+      >
+        {busy ? "Preparing…" : "Create new code"}
+      </button>
     </div>
   );
 }
@@ -299,7 +297,7 @@ function RemoteConnectionControls({
   copied: boolean;
   copiedCode: boolean;
   data: HostRemoteStatus;
-  onBeginPairing: () => Promise<void>;
+  onBeginPairing: (replace?: boolean) => Promise<void>;
   onChange: (enabled: boolean) => Promise<void>;
   onCopyAddress: () => Promise<void>;
   onCopyCode: (code: string) => Promise<void>;
@@ -329,7 +327,7 @@ function RemoteConnectionControls({
         <button
           className="w-full border border-white/12 px-3 py-2 text-white/85 disabled:opacity-50"
           disabled={busy}
-          onClick={onBeginPairing}
+          onClick={() => onBeginPairing()}
           type="button"
         >
           {busy ? "Preparing secure code…" : "Connect another device"}
@@ -340,7 +338,7 @@ function RemoteConnectionControls({
           busy={busy}
           copied={copiedCode}
           onCopy={onCopyCode}
-          onGenerate={onBeginPairing}
+          onGenerate={() => onBeginPairing(true)}
           pairing={data.pairing}
         />
       ) : null}

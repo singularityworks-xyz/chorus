@@ -194,6 +194,10 @@ export const hostPairingDisplaySchema = z.strictObject({
     ),
 });
 
+export const hostPairingStartSchema = z.strictObject({
+  replace: z.boolean().default(false),
+});
+
 export const hostRemoteStatusSchema = z.strictObject({
   availability: z.enum([
     "unconfigured",
