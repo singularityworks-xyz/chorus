@@ -141,6 +141,12 @@ function renderHosts(
   directorySignature = signature;
   const list = element("host-list");
   list.replaceChildren();
+  if (hosts.length === 0) {
+    const empty = document.createElement("p");
+    empty.textContent =
+      "Enable internet access in Chorus on a computer to add it here.";
+    list.append(empty);
+  }
   for (const host of hosts) {
     const row = document.createElement("div");
     row.className = "host";
@@ -148,6 +154,7 @@ function renderHosts(
     title.textContent = host.label;
     row.append(title);
     const detail = document.createElement("p");
+    detail.className = host.online ? "host-online" : "";
     detail.textContent = host.online
       ? "Connected"
       : "Offline — keep this host on to connect";

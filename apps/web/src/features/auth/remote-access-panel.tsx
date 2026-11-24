@@ -56,7 +56,7 @@ function EnrollmentApproval({
         {challenge.keyFingerprint}
       </code>
       <a
-        className="inline-block border border-white/12 px-3 py-2 text-white/90"
+        className="inline-flex min-h-11 items-center rounded-md border border-white/12 px-3 py-2 text-white/90"
         href={challenge.verificationUrl}
         rel="noopener noreferrer"
         target="_blank"
@@ -185,7 +185,7 @@ function PairingCard({
   const pairingPage = `${new URL(pairing.qrUrl).origin}/pair`;
 
   return (
-    <div className="space-y-3 border border-emerald-400/20 p-3">
+    <div className="space-y-3 rounded-md border border-white/10 bg-white/4 p-3">
       <p className="font-medium text-white/85">Connect another device</p>
       {expired ? (
         <p className="text-amber-200" role="status">
@@ -205,7 +205,7 @@ function PairingCard({
               {pairing.manualCode}
             </code>
             <button
-              className="border border-white/12 px-3 py-2 text-white/80"
+              className="min-h-11 rounded-md border border-white/12 px-3 py-2 text-white/80"
               disabled={busy}
               onClick={() => onCopy(pairing.manualCode)}
               type="button"
@@ -220,7 +220,7 @@ function PairingCard({
             >
               Open account pairing page
             </a>
-            <p aria-live="polite" className="text-white/40">
+            <p className="text-white/60">
               {now === null
                 ? "Code expires soon"
                 : `Code expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`}
@@ -229,7 +229,7 @@ function PairingCard({
         </div>
       )}
       <button
-        className="border border-white/12 px-3 py-2 text-white/80 disabled:opacity-50"
+        className="min-h-11 rounded-md border border-white/12 px-3 py-2 text-white/80 disabled:opacity-50"
         disabled={busy}
         onClick={onGenerate}
         type="button"
@@ -272,7 +272,7 @@ function EnrollmentControls({
         value={label}
       />
       <button
-        className="w-full border border-white/12 px-3 py-2 text-white/85 disabled:opacity-50"
+        className="min-h-11 w-full rounded-md border border-white/12 px-3 py-2 text-white/85 disabled:opacity-50"
         disabled={busy || !label.trim()}
         onClick={onEnable}
         type="button"
@@ -306,16 +306,15 @@ function RemoteConnectionControls({
   return (
     <>
       {data.publicOrigin ? (
-        <div className="space-y-2 border border-emerald-400/20 p-2.5">
+        <div className="space-y-2 rounded-md border border-white/10 bg-white/4 p-2.5">
           <p className="text-white/60">
-            Open this address on your other device, then enter a device code
-            generated below.
+            Bookmark this address on your other device after pairing it.
           </p>
           <code className="block select-all break-all text-white/85">
             {data.publicOrigin}
           </code>
           <button
-            className="border border-white/12 px-3 py-2 text-white/80"
+            className="min-h-11 rounded-md border border-white/12 px-3 py-2 text-white/80"
             onClick={onCopyAddress}
             type="button"
           >
@@ -325,7 +324,7 @@ function RemoteConnectionControls({
       ) : null}
       {data.enrolled && data.state === "ready" && !data.pairing ? (
         <button
-          className="w-full border border-white/12 px-3 py-2 text-white/85 disabled:opacity-50"
+          className="min-h-11 w-full rounded-md border border-white/12 px-3 py-2 text-white/85 disabled:opacity-50"
           disabled={busy}
           onClick={() => onBeginPairing()}
           type="button"
@@ -344,7 +343,7 @@ function RemoteConnectionControls({
       ) : null}
       {data.enrolled ? (
         <button
-          className="border border-white/12 px-3 py-2 text-white/75 disabled:opacity-50"
+          className="min-h-11 rounded-md border border-white/12 px-3 py-2 text-white/75 disabled:opacity-50"
           disabled={busy}
           onClick={() => onChange(resumable)}
           type="button"

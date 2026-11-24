@@ -58,8 +58,18 @@ function pairingPage(nonce: string, accountOrigin: string | null): Response {
   return new Response(
     `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Connect to Chorus</title><style nonce="${nonce}">
-:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#101114;color:#f4f4f5}body{min-height:100vh;margin:0;display:grid;place-items:center;padding:24px;box-sizing:border-box}main{width:min(100%,420px);padding:28px;border:1px solid #ffffff20;background:#17181c}p{color:#c5c5cd}button{min-height:44px;padding:8px 16px;border:1px solid #ffffff40;background:#24262c;color:inherit;font:inherit;cursor:pointer}button:disabled{opacity:.55;cursor:wait}#status{min-height:3em}
-</style></head><body><main><h1>Connect this browser</h1><p id="status" role="status" aria-live="polite">Checking the connection…</p><button id="retry" type="button" hidden>Try again</button>${back}</main>
+:root{color-scheme:dark;font:14px/1.5 Geist,system-ui,sans-serif;background:#0a0a0a;color:#fafafa}
+body{min-height:100dvh;margin:0;display:grid;grid-template-rows:48px 1fr}
+header{display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid #303030;font-size:12px;color:#a3a3a3}
+header strong{color:#fafafa;font-size:14px}
+main{align-self:start;width:min(calc(100% - 32px),400px);margin:clamp(32px,8vh,72px) auto;padding:20px;box-sizing:border-box;border:1px solid #303030;border-radius:8px;background:#141414;overflow-wrap:anywhere}
+h1{margin:0;font-size:24px;line-height:1.2;letter-spacing:-.035em}
+p{color:#a3a3a3}
+button{min-height:44px;padding:8px 12px;border:0;border-radius:6px;background:#fafafa;color:#171717;font:inherit;font-weight:600;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+a{display:inline-flex;align-items:center;min-height:44px;color:#fafafa;text-underline-offset:3px}
+:focus-visible{outline:2px solid #d4d4d4;outline-offset:3px}
+</style></head><body><header><strong>Chorus</strong><span>Internet access</span></header><main><h1>Connect this browser</h1><p id="status" role="status" aria-live="polite">Checking the connection…</p><button id="retry" type="button" hidden>Try again</button>${back}</main>
 <script nonce="${nonce}">
 const statusNode=document.getElementById("status");
 const retryButton=document.getElementById("retry");
