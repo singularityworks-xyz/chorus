@@ -11,7 +11,7 @@
 
 - [x] Keep the existing frp connector and add a discriminated provider boundary for Cloudflare.
 - [x] Put shared account, host, and pairing budgets in PostgreSQL; keep device-local limits on the host.
-- [x] Use the saved plan's seven implementation units and dependency order.
+- [x] Follow the saved plan's dependency order and split independently reviewable fixes into separate commits.
 - [x] Capture the pre-change baseline before each unit.
 
 ## Phase C: Run the loop
@@ -21,18 +21,19 @@
 - [x] 3. Run cloudflared safely and verify public readiness. Connector selection, binary integrity checks, private token files, and public-host probing are implemented; release packaging and outbound 7844 acceptance remain release gates.
 - [x] 4. Add relay-side QR/manual claims, signed host proofs, shared pairing budgets, and safe retries for completed browser handoffs. Contract tests and repository checks pass; PostgreSQL integration remains skipped without `CHORUS_TEST_POSTGRES_URL`.
 - [x] 5. Add host credential handoff and idempotent session issuance. The host redeems its signed handoff into one local device session, resumes after response loss, limits attempts, and sets secure host-only cookies; focused host tests, `bun run check`, and `bun run check-types` pass.
-- [ ] 6. Add account portal pairing and machine UI.
-- [ ] 7. Fix live-board identity, reconnect, and abuse budgets.
-- [ ] 8. Add packaging, operations, staging checks, and pilot controls.
+- [x] 6. Add account portal pairing and machine UI. Code entry and QR capture reached computer confirmation in the local browser fixture. The live OAuth and host handoff remain staging checks.
+- [x] 7. Add live-board identity invalidation, cursor resume, silent socket recovery, and device budgets for connects and commands. Confirm real mobile and workload timings in staging.
+- [x] 8. Add a verified connector packaging command, an enrollment pause control, and the operator runbook.
+- [ ] Qualify the signed native installer and real Cloudflare flow on the test laptop, VPS, and phones. Run PostgreSQL integration, the staging load targets, and provider cleanup before opening registration.
 - [x] Verify gateway, provider, and connector code units before continuing. Focused tests, `bun run check`, and `bun run check-types` pass; PostgreSQL integration cases were skipped because `CHORUS_TEST_POSTGRES_URL` is unset.
 
 ## Phase D: Keep the audit trail
 
 - [x] Record important decisions, changes, and verification results in `.audit/remote-relay-implementation.tsv`.
-- [ ] Audit the log against the current Codex session before handoff.
+- [x] Audit the log against the current Codex session before handoff.
 - [ ] Get an independent review of the trail and implementation before calling the work complete.
 
 ## Phase E: Verify and hand back
 
-- [ ] Run required checks and inspect the final diff and working tree.
-- [ ] Separate verified results from Cloudflare, packaging, and physical-device checks that remain unavailable locally.
+- [x] Run required checks and inspect the final diff and working tree.
+- [x] Record verification limits. The local suite passed 367 tests. It skipped 13 PostgreSQL cases because the disposable database could not start under the local process restrictions. Browser confirmation used simulated relay responses. The connector packaging fixture passed without publishing installer artifacts.
