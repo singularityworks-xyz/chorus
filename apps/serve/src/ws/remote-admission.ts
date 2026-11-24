@@ -1,3 +1,5 @@
+import { DeviceBudget } from "../auth/device-budget";
+
 const BURST = 6;
 const REFILL_MS = 5000;
 const PER_DEVICE = 5;
@@ -5,7 +7,7 @@ const PER_HOST = 25;
 
 export class RemoteSocketAdmission {
   readonly #active = new Map<string, number>();
-  readonly #attempts = new Map<string, { tokens: number; at: number }>();
+  readonly #attempts = new DeviceBudget(BURST, REFILL_MS);
   readonly #now: () => number;
   #total = 0;
 
@@ -14,23 +16,9 @@ export class RemoteSocketAdmission {
   }
 
   admit(deviceId: string): (() => void) | null {
-    const now = this.#now();
-    for (const [key, bucket] of this.#attempts) {
-      if (now - bucket.at >= BURST * REFILL_MS) {
-        this.#attempts.delete(key);
-      }
-    }
-    const bucket = this.#attempts.get(deviceId);
-    const tokens = bucket
-      ? Math.min(
-          BURST,
-          bucket.tokens + Math.max(0, now - bucket.at) / REFILL_MS
-        )
-      : BURST;
-    if (tokens < 1) {
+    if (this.#attempts.retryAfter(deviceId, this.#now()) > 0) {
       return null;
     }
-    this.#attempts.set(deviceId, { tokens: tokens - 1, at: now });
 
     const count = this.#active.get(deviceId) ?? 0;
     if (count >= PER_DEVICE || this.#total >= PER_HOST) {
