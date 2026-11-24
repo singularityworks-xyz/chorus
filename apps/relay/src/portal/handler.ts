@@ -16,13 +16,14 @@ export async function renderPortal(
 ): Promise<Response> {
   const nonce = crypto.randomUUID();
   const pairing = page === "pair";
+  const pairingSignIn = page === "pair-sign-in";
   const turnstile = pairing ? "" : " https://challenges.cloudflare.com";
   return new Response(
     `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chorus connections</title><style nonce="${nonce}">${await styles}</style></head>
 <body><main><a href="/">CHORUS / CONNECTIONS</a>
-<h1>${pairing ? "Connect this browser" : "Your work runs on your machines."}</h1>
+<h1>${pairing || pairingSignIn ? "Connect this browser" : "Your work runs on your machines."}</h1>
 <p>${pairing ? "Use the code shown in Internet access settings on your computer." : "This server connects your browser to Chorus on your laptop or VPS. Repositories, agents, and workspace state stay on your host."}</p>
 <p id="status" role="status" aria-live="polite">Checking your account…</p>
 <section id="sign-in" hidden><h2>${pairing ? "Sign in to continue pairing" : "Sign in to manage connections"}</h2>

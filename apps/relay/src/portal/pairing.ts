@@ -76,6 +76,11 @@ export function setupPairing(signOut: () => Promise<void>) {
   const reset = element("pair-reset");
 
   reset.onclick = clearContinuation;
+  window.addEventListener("hashchange", () => {
+    if (location.hash) {
+      location.reload();
+    }
+  });
   window.addEventListener("pageshow", ({ persisted }) => {
     if (persisted) {
       location.reload();
