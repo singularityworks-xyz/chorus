@@ -104,6 +104,7 @@ export class HostRemoteAccess {
         );
       }
       const connector = new NativeHostConnector({
+        accountOrigin: installation.operator.accountOrigin,
         directory,
         binaryDirectory: installation.binaryDirectory,
         servePort: options.servePort,

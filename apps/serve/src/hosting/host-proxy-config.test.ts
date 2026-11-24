@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createHostProxyConfig } from "./host-proxy-config";
 
 const options = {
+  accountOrigin: "https://accounts.example.com",
   hostId: crypto.randomUUID(),
   hostname: "h-test.hosts.example.com",
   servePort: 2000,
@@ -53,6 +54,9 @@ describe("user host TLS endpoint", () => {
       "@blocked_managed_routes path /auth/login /api/auth/login /hosting/remote* /api/hosting/remote* /health"
     );
     expect(text).toContain("respond @blocked_managed_routes 404");
+    expect(text).toContain(
+      'redir @remote_sign_in "https://accounts.example.com/pair" 302'
+    );
     expect(text).toContain("header_up x-chorus-remote-ingress cloudflare");
     expect(text).toContain("header_up X-Forwarded-Proto https");
     expect(text).toContain("http://h-test.hosts.example.com {");

@@ -2,11 +2,13 @@ import {
   hostIdSchema,
   REMOTE_INGRESS_HEADER,
   type RemoteIngressProvider,
+  relayHttpsOriginSchema,
 } from "@chorus/contracts";
 
 const HOSTNAME = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 
 export function createHostProxyConfig(options: {
+  accountOrigin?: string;
   hostname: string;
   hostId: string;
   servePort: number;
@@ -34,6 +36,9 @@ export function createHostProxyConfig(options: {
     throw new Error("host listener ports must be distinct valid ports");
   }
   const cloudflareManaged = options.ingressProvider === "cloudflare";
+  const pairingUrl = cloudflareManaged
+    ? new URL("/pair", relayHttpsOriginSchema.parse(options.accountOrigin))
+    : null;
   const siteAddress = cloudflareManaged
     ? `http://${options.hostname}`
     : `https://${options.hostname}`;
@@ -90,6 +95,11 @@ ${
   header @immutable_assets Cache-Control "public, max-age=31536000, immutable"
   @blocked_managed_routes path /auth/login /api/auth/login /hosting/remote* /api/hosting/remote* /health
   respond @blocked_managed_routes 404
+  @remote_sign_in {
+    method GET HEAD
+    path /login
+  }
+  redir @remote_sign_in ${JSON.stringify(pairingUrl?.href)} 302
 `
     : ""
 }  @foreign_origin {

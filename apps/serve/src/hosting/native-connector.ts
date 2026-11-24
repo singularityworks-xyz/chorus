@@ -14,6 +14,7 @@ import { createTunnelConfig, trustedRelayAuthorities } from "./tunnel-config";
 const probeSchema = z.strictObject({ hostId: hostIdSchema });
 
 interface ConnectorOptions {
+  accountOrigin: string;
   acmePort: number;
   binaryDirectory: string;
   directory: string;
