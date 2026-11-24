@@ -83,6 +83,8 @@ CREATE INDEX IF NOT EXISTS relay_rate_limit_buckets_expiry ON relay_rate_limit_b
 ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS ingress_provider TEXT NOT NULL DEFAULT 'frp';
 ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS ready BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS cloudflare_seen_at TIMESTAMPTZ;
+ALTER TABLE relay_hosts ADD COLUMN IF NOT EXISTS cleanup_after TIMESTAMPTZ NOT NULL DEFAULT now();
+CREATE INDEX IF NOT EXISTS relay_hosts_cleanup ON relay_hosts(cleanup_after) WHERE revoked AND ingress_provider='cloudflare';
 ALTER TABLE relay_hosts DROP CONSTRAINT IF EXISTS relay_hosts_ingress_provider_check;
 ALTER TABLE relay_hosts ADD CONSTRAINT relay_hosts_ingress_provider_check CHECK(ingress_provider IN ('frp','cloudflare'));
 ALTER TABLE relay_enrollments ADD COLUMN IF NOT EXISTS origin_port INTEGER NOT NULL DEFAULT 2080;

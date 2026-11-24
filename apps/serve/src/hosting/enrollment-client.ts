@@ -16,7 +16,11 @@ import { publicKeyHash } from "./signatures";
 import type { HostVault } from "./vault";
 
 export class RemoteConnectionError extends Error {
-  readonly code: "relay_unreachable" | "relay_rejected" | "enrollment_expired";
+  readonly code:
+    | "relay_unreachable"
+    | "relay_rejected"
+    | "enrollment_expired"
+    | "host_revoked";
   constructor(code: RemoteConnectionError["code"]) {
     super(code);
     this.name = "RemoteConnectionError";
@@ -58,7 +62,10 @@ export class HostEnrollmentClient {
 
   async begin(label: string) {
     const existing = this.#vault.enrollment();
-    if (existing && existing.expiresAt > Date.now()) {
+    if (existing) {
+      if (existing.expiresAt <= Date.now()) {
+        throw new RemoteConnectionError("relay_rejected");
+      }
       return this.#publicChallenge(existing);
     }
     const payload = {
@@ -83,8 +90,7 @@ export class HostEnrollmentClient {
 
   async poll(): Promise<"pending" | "approved" | "complete"> {
     const challenge = this.#vault.enrollment();
-    if (!challenge || challenge.expiresAt <= Date.now()) {
-      this.#vault.clearEnrollment();
+    if (!challenge) {
       throw new RemoteConnectionError("enrollment_expired");
     }
     const request = {
@@ -92,7 +98,17 @@ export class HostEnrollmentClient {
       pollSecret: challenge.pollSecret,
     };
     const result = relayEnrollmentPollResponseSchema.parse(
-      await this.#post("/v1/enrollments/poll", request)
+      await this.#post("/v1/enrollments/poll", request).catch(
+        (error: unknown) => {
+          if (
+            error instanceof RemoteConnectionError &&
+            error.code === "enrollment_expired"
+          ) {
+            this.#vault.clearEnrollment();
+          }
+          throw error;
+        }
+      )
     );
     if (result.status === "pending") {
       return "pending";
@@ -176,9 +192,9 @@ export class HostEnrollmentClient {
     }
   }
 
-  async reportPresence(): Promise<void> {
+  async reportPresence(ready: boolean): Promise<void> {
     z.strictObject({ accepted: z.literal(true) }).parse(
-      await this.#hostPost("/v1/hosts/presence", {})
+      await this.#hostPost("/v1/hosts/presence", { ready })
     );
   }
 
@@ -211,6 +227,19 @@ export class HostEnrollmentClient {
       throw new RemoteConnectionError("relay_unreachable");
     }
     if (!response.ok) {
+      const rejection = z
+        .object({ code: z.string() })
+        .safeParse(await response.json().catch(() => null));
+      if (
+        path === "/v1/enrollments/poll" &&
+        rejection.success &&
+        rejection.data.code === "invalid_enrollment"
+      ) {
+        throw new RemoteConnectionError("enrollment_expired");
+      }
+      if (path === "/v1/hosts/presence" && response.status === 404) {
+        throw new RemoteConnectionError("host_revoked");
+      }
       throw new RemoteConnectionError("relay_rejected");
     }
     return response.json();

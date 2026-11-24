@@ -18,10 +18,17 @@ const poolOptions = {
 };
 const authPool = new Pool(poolOptions);
 const registryPool = new Pool(poolOptions);
+const lockPool = new Pool({ ...poolOptions, max: 2 });
 const auth = createRelayAuth(authPool, config);
 const registry = new RelayRegistry(registryPool, config);
 await registryPool.query("SELECT 1 FROM relay_hosts LIMIT 1");
-const enrollment = new RelayEnrollment(registry, auth, config);
+const enrollment = new RelayEnrollment(
+  registry,
+  auth,
+  config,
+  undefined,
+  lockPool
+);
 const provisioningTimer = setInterval(() => {
   enrollment.reconcileCloudflareProvisioning().catch(() => undefined);
 }, 15_000);
@@ -45,7 +52,7 @@ async function stop() {
   clearInterval(provisioningTimer);
   const deadline = setTimeout(() => process.exit(1), 5000);
   await Promise.all([app.stop(), plugin.stop()]);
-  await Promise.all([authPool.end(), registryPool.end()]);
+  await Promise.all([authPool.end(), registryPool.end(), lockPool.end()]);
   clearTimeout(deadline);
 }
 process.on("SIGTERM", () => {

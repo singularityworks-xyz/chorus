@@ -159,6 +159,26 @@ export class CloudflareTunnelProvider {
     }
 
     const tunnel = await this.#findTunnel(this.#tunnelName(parsedHostId));
+    const tunnelPath = tunnel
+      ? `/accounts/${encodeURIComponent(this.#accountId)}/cfd_tunnel/${encodeURIComponent(tunnel.id)}`
+      : null;
+    if (tunnelPath) {
+      await this.#request(
+        `${tunnelPath}/configurations`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            config: { ingress: [{ service: "http_status:404" }] },
+          }),
+        },
+        z.unknown()
+      );
+      await this.#request(
+        `${tunnelPath}/connections`,
+        { method: "DELETE" },
+        z.unknown()
+      );
+    }
     const records = await this.#dnsRecords(hostname);
     for (const record of records) {
       if (record.comment !== this.#dnsComment(parsedHostId)) {
@@ -177,12 +197,8 @@ export class CloudflareTunnelProvider {
         z.unknown()
       );
     }
-    if (tunnel) {
-      await this.#request(
-        `/accounts/${encodeURIComponent(this.#accountId)}/cfd_tunnel/${encodeURIComponent(tunnel.id)}`,
-        { method: "DELETE" },
-        z.unknown()
-      );
+    if (tunnelPath) {
+      await this.#request(tunnelPath, { method: "DELETE" }, z.unknown());
     }
   }
 

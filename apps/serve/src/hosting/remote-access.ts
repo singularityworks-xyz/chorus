@@ -25,6 +25,8 @@ const installationSchema = z.strictObject({
   acmePort: portSchema.default(2080),
 });
 
+const MANAGED_LEASE_MS = 90_000;
+
 type Availability = HostRemoteStatus["availability"];
 
 export class HostRemoteAccess {
@@ -39,6 +41,7 @@ export class HostRemoteAccess {
   #queue: Promise<void> = Promise.resolve();
   #started = false;
   #nextPresenceAt = 0;
+  #leaseExpiresAt = 0;
   #closed = false;
 
   private constructor(
@@ -136,7 +139,10 @@ export class HostRemoteAccess {
     const challenge = this.#enrollment?.challenge() ?? null;
     return {
       availability: this.#availability,
-      state: challenge ? "enrolling" : (connector?.state ?? "disabled"),
+      state: this.#state(
+        this.#vault?.enrollment() != null && !this.#vault.connection(),
+        connector?.state
+      ),
       error: this.#error ?? connector?.error ?? null,
       publicOrigin: connector?.publicOrigin ?? null,
       accountOrigin: this.accountOrigin,
@@ -144,6 +150,43 @@ export class HostRemoteAccess {
       pairing: this.#enrollment?.pairing() ?? null,
       enrolled: this.#vault ? this.#vault.connection() !== null : false,
     };
+  }
+
+  #state(
+    enrolling: boolean,
+    connectorState?: HostRemoteStatus["state"]
+  ): HostRemoteStatus["state"] {
+    if (this.#error === "host_revoked") {
+      return "revoked";
+    }
+    return enrolling ? "enrolling" : (connectorState ?? "disabled");
+  }
+
+  async #renewManagedLease(ready: boolean): Promise<void> {
+    if (!this.#enrollment) {
+      return;
+    }
+    const startedAt = Date.now();
+    this.#nextPresenceAt = startedAt + 25_000 + Math.random() * 5000;
+    try {
+      await this.#enrollment.reportPresence(ready);
+      this.#leaseExpiresAt = startedAt + MANAGED_LEASE_MS;
+      this.#error = null;
+    } catch (error) {
+      if (
+        error instanceof RemoteConnectionError &&
+        error.code === "host_revoked"
+      ) {
+        await this.#stopManagedConnector();
+      }
+      throw error;
+    }
+  }
+
+  async #stopManagedConnector(): Promise<void> {
+    this.#leaseExpiresAt = 0;
+    this.#started = false;
+    await this.#connector?.stop();
   }
 
   beginPairing(replace = false): Promise<void> {
@@ -231,7 +274,11 @@ export class HostRemoteAccess {
       await this.#connector.stop();
       this.#started = false;
       this.#nextPresenceAt = 0;
+      this.#leaseExpiresAt = 0;
       this.#error = null;
+      if (!enabled && this.#installation?.ingressProvider === "cloudflare") {
+        await this.#enrollment?.reportPresence(false).catch(() => undefined);
+      }
     });
   }
 
@@ -265,37 +312,43 @@ export class HostRemoteAccess {
     return next;
   }
 
+  async #refresh(): Promise<void> {
+    if (this.#vault?.enrollment() && this.#enrollment) {
+      await this.#enrollment.poll();
+      this.#error = null;
+    }
+    const connection = this.#vault?.connection();
+    const connector = this.#connector;
+    if (!(connection && this.#vault?.remoteEnabled() && connector)) {
+      return;
+    }
+    const managed =
+      "provider" in connection && connection.provider === "cloudflare";
+    if (managed) {
+      const now = Date.now();
+      if (this.#started && now >= this.#leaseExpiresAt) {
+        await this.#stopManagedConnector();
+        this.#error = "relay_unreachable";
+      }
+      if (now >= this.#nextPresenceAt) {
+        await this.#renewManagedLease(connector.status().state === "ready");
+      }
+      if (Date.now() >= this.#leaseExpiresAt) {
+        return;
+      }
+    }
+    if (!this.#started) {
+      await connector.start(connection);
+      this.#started = true;
+    }
+  }
+
   #schedule(): void {
     if (this.#closed) {
       return;
     }
     this.#timer = setTimeout(() => {
-      this.#serialize(async () => {
-        if (this.#vault?.enrollment() && this.#enrollment) {
-          await this.#enrollment.poll();
-          this.#error = null;
-        }
-        const connection = this.#vault?.connection();
-        if (
-          connection &&
-          this.#vault?.remoteEnabled() &&
-          this.#connector &&
-          !this.#started
-        ) {
-          await this.#connector.start(connection);
-          this.#started = true;
-        }
-        if (
-          this.#installation?.ingressProvider === "cloudflare" &&
-          this.#enrollment &&
-          this.#connector?.status().state === "ready" &&
-          Date.now() >= this.#nextPresenceAt
-        ) {
-          this.#nextPresenceAt = Date.now() + 25_000 + Math.random() * 5000;
-          await this.#enrollment.reportPresence();
-          this.#error = null;
-        }
-      })
+      this.#serialize(() => this.#refresh())
         .catch((error: unknown) => {
           this.#error =
             error instanceof RemoteConnectionError

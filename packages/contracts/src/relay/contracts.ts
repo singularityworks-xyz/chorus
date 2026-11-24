@@ -213,6 +213,7 @@ export const hostRemoteStatusSchema = z.strictObject({
       "relay_unreachable",
       "relay_rejected",
       "enrollment_expired",
+      "host_revoked",
     ])
     .nullable(),
   publicOrigin: relayHttpsOriginSchema.nullable(),

@@ -79,6 +79,9 @@ function fixture(options: { loseTunnelCreateResponse?: boolean } = {}) {
       records = [];
       return Response.json({ result: {}, success: true });
     }
+    if (path.endsWith("/connections") && method === "DELETE") {
+      return Response.json({ result: null, success: true });
+    }
     if (path.endsWith(`/${tunnelId}`) && method === "DELETE") {
       tunnel = null;
       return Response.json({ result: {}, success: true });

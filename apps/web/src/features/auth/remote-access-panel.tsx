@@ -256,6 +256,11 @@ function EnrollmentControls({
   if (data.challenge) {
     return <EnrollmentApproval challenge={data.challenge} />;
   }
+  if (data.state === "enrolling") {
+    return (
+      <p className="text-white/65">Waiting for the relay to finish setup.</p>
+    );
+  }
   if (data.availability !== "available" || data.enrolled) {
     return null;
   }
