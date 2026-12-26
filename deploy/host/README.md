@@ -152,3 +152,39 @@ and event delivery through the gateway. The Cloudflare listener also compares
 50 requests and 50 upgrades to a direct connection after five warmups each.
 The check fails above 10 ms added p95 for either operation. This local budget
 excludes the public network, the connector and provider services.
+
+## Build and rehearse a macOS host
+
+Run on the target architecture with a clean checkout, Bun, a standalone
+Node 22 distribution, Xcode command-line tools, and reviewed connector inputs.
+Verify the runtimes, their licenses and the connector hashes against the
+upstream releases before packaging. Use a clean build environment without
+personal configuration or production credentials. The operator file contains
+only the three fields inside the operator object above. Use separate test
+origins and a dedicated host domain for qualification.
+
+```sh
+bun ci
+bun run build
+deploy/host/macos/package.sh "$NODE_DIST" "$CONNECTORS" "$OPERATOR_JSON" "$NEW_DIR" --unsigned-test
+(cd "$NEW_DIR" && shasum -a 256 -c *.sha256)
+deploy/host/macos/smoke.sh "$NEW_DIR"/*.pkg
+```
+
+The test package is for extraction only. The smoke test executes trusted
+payloads under a temporary home, adjusts the extracted connector directory,
+checks port conflicts and anonymous access, then reuses a local session across
+a restart. Leave loopback ports 2000, 2001 and 3000 free. No system install,
+provider call or remote enrollment is needed.
+
+For a release build replace the last argument with the full Developer ID
+Installer identity. The script checks the installer signature. Qualify all
+embedded executable signatures, license notices, notarization, stapling and
+Gatekeeper on a clean Mac before distribution. Recalculate and publish the
+checksum after stapling. Signing an installer alone does not meet these gates.
+
+The installer targets `/Library/Application Support/Chorus Host`. Run
+`Chorus.command` as the logged-in user and follow its loopback link. Stop it
+with Control-C. The machine payload stays separate from each user's private
+`~/Library/Application Support/Chorus` data. Keep that data when rolling back
+the application. Remove remote access from Settings before retiring a host.
