@@ -341,7 +341,14 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
   }, 20_000);
 
   test("two pools reserve only available managed slots and roll back the excess jobs", async () => {
-    const { registry, relay, publicKey, owner, config, openPool } = database();
+    const {
+      registry,
+      relay,
+      publicKey,
+      owner,
+      managedConfig: config,
+      openPool,
+    } = database();
     const workers = Array.from(
       { length: 2 },
       () =>
@@ -399,7 +406,14 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
   }, 20_000);
 
   test("workers recover a single tunnel after lost responses and retain its quota until cleanup", async () => {
-    const { registry, relay, publicKey, owner, config, openPool } = database();
+    const {
+      registry,
+      relay,
+      publicKey,
+      owner,
+      managedConfig: config,
+      openPool,
+    } = database();
     const account = await owner();
     const hostId = crypto.randomUUID();
     const cloudflare = createCloudflareFixture([

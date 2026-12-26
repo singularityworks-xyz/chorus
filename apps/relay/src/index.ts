@@ -29,6 +29,14 @@ const enrollment = new RelayEnrollment(
   undefined,
   lockPool
 );
+function pruneReceipts() {
+  enrollment.pruneExpiredReceipts().catch(() => {
+    console.warn("[relay] Enrollment cleanup failed. Retrying in one minute.");
+  });
+}
+const receiptTimer = setInterval(pruneReceipts, 60_000);
+receiptTimer.unref();
+pruneReceipts();
 const provisioningTimer = setInterval(() => {
   enrollment.reconcileCloudflareProvisioning().catch(() => undefined);
 }, 1000);
@@ -49,6 +57,7 @@ async function stop() {
     return;
   }
   stopping = true;
+  clearInterval(receiptTimer);
   clearInterval(provisioningTimer);
   const deadline = setTimeout(() => process.exit(1), 5000);
   await Promise.all([app.stop(), plugin.stop()]);

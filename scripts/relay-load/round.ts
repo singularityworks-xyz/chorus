@@ -15,7 +15,7 @@ import { measure } from "./metrics";
 
 type Fixture = Awaited<ReturnType<typeof createPostgresFixture>>;
 function createWorker(db: Fixture, provider: RelayCloudflareProvisioner) {
-  const { config } = db;
+  const { managedConfig: config } = db;
   const registry = new RelayRegistry(db.openPool(), config);
   const sharedRateLimiter = new SharedRelayRateLimiter(
     new PostgresRelayRateBucketStore(registry.pool),

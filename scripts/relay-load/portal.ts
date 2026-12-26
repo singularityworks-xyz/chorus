@@ -12,7 +12,7 @@ async function interceptPortal(
   db: Fixture,
   enrollment: RelayEnrollment
 ) {
-  const { registry, relay, config } = db;
+  const { registry, relay, managedConfig: config } = db;
   const app = createRelayApp({ registry, auth: relay, config, enrollment });
   const owner = await db.owner();
   const cookie = owner.headers.get("cookie");
@@ -45,7 +45,7 @@ async function check(
   width: number,
   fail: boolean
 ) {
-  const { registry, relay, config } = db;
+  const { registry, relay, managedConfig: config } = db;
   const host = createSignedHost();
   const enrollment = new RelayEnrollment(registry, relay, config, {
     provision(input) {

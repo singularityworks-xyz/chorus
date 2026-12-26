@@ -98,7 +98,7 @@ jobs:
       - name: Real PostgreSQL Relay Checks
         env:
           CHORUS_TEST_POSTGRES_URL: postgres://chorus_test:chorus-test-fixture-only@127.0.0.1:5432/chorus_relay_test
-        run: bun test ./apps/relay/src/testing/
+        run: bun test ./apps/relay/src/testing/ ./scripts/relay-load/enrollment.integration.test.ts
 
   build:
     name: Build / Compile

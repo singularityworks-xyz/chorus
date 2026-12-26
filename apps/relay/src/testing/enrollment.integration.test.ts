@@ -9,6 +9,7 @@ import {
   type RelayCloudflareProvisioner,
 } from "../cloudflare/provider";
 import { RelayEnrollment } from "../enrollment/service";
+import { createCloudflareFixture } from "./cloudflare";
 import { createPostgresFixture } from "./postgres";
 
 const url = process.env.CHORUS_TEST_POSTGRES_URL;
@@ -17,7 +18,7 @@ async function setup(provider: RelayCloudflareProvisioner) {
     throw new Error("missing fixture url");
   }
   const db = await createPostgresFixture(url);
-  const { registry, relay, config, publicKey } = db;
+  const { registry, relay, managedConfig: config, publicKey } = db;
   const worker = () =>
     new RelayEnrollment(registry, relay, config, provider, db.openPool(2));
   const enrollment = worker();
@@ -287,6 +288,57 @@ test.skipIf(!url)(
       await worker().reconcileCloudflareProvisioning();
       expect(calls).toBe(0);
       expect((await enrollment.describe(enrollmentId)).status).toBe("failed");
+    } finally {
+      await db.close();
+    }
+  },
+  20_000
+);
+
+test.skipIf(!url)(
+  "rolling back to frp keeps managed cleanup working and issues new frp credentials",
+  async () => {
+    const provider = createCloudflareFixture();
+    const { db, begin, approval, hostId } = await setup(provider.provider);
+    try {
+      const owner = await db.owner();
+      const request = await begin();
+      expect((await approval(request.enrollmentId, owner.headers)).status).toBe(
+        202
+      );
+      const fallback = new RelayEnrollment(
+        db.registry,
+        db.relay,
+        { ...db.managedConfig, ingressProvider: "frp" },
+        provider.provider,
+        db.openPool(2)
+      );
+      await fallback.reconcileCloudflareProvisioning();
+      expect((await fallback.describe(request.enrollmentId)).status).toBe(
+        "approved"
+      );
+      expect(provider.records).toHaveLength(1);
+
+      const second = await fallback.begin({
+        hostId: crypto.randomUUID(),
+        label: "New host",
+        publicKey: db.publicKey,
+      });
+      expect(
+        await fallback.approve(second.enrollmentId, owner.id, owner.headers)
+      ).toBe("approved");
+      const grant = await fallback.poll({
+        enrollmentId: second.enrollmentId,
+        pollSecret: second.pollSecret,
+      });
+      expect(grant).toMatchObject({
+        status: "approved",
+        connection: { serverUrl: db.config.tunnelOrigin },
+      });
+      await fallback.revokeHost(owner.id, hostId);
+      expect(provider.tunnel).toBeNull();
+      expect(provider.records).toHaveLength(0);
+      expect(await db.registry.listHosts(owner.id)).toHaveLength(1);
     } finally {
       await db.close();
     }
