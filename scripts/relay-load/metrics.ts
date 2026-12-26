@@ -1,4 +1,4 @@
-export async function measure(actions: Array<() => Promise<void>>) {
+export async function measure(actions: Array<() => Promise<unknown>>) {
   const results = await Promise.allSettled(
     actions.map(async (action) => {
       const start = performance.now();

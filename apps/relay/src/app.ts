@@ -234,7 +234,14 @@ export function createRelayApp(options: {
       if (!budget.allowed) {
         return rateLimitedResponse(budget.retryAfterSeconds);
       }
-      await enrollment.approve(params.id, session.user.id, request.headers);
-      return { approved: true };
+      const status = await enrollment.approve(
+        params.id,
+        session.user.id,
+        request.headers
+      );
+      if (status === "provisioning") {
+        set.status = 202;
+      }
+      return { approved: true, status };
     });
 }

@@ -1,11 +1,12 @@
 import {
+  relayEnrollmentApprovalSchema,
   relayEnrollmentDescriptionSchema,
   relayHostListSchema,
   serializeHostPublicKey,
 } from "@chorus/contracts";
 import { z } from "zod";
 import { setupPairing } from "./pairing";
-import { button, element, json, message } from "./request";
+import { button, element, json, message, PortalRequestError } from "./request";
 
 declare global {
   interface Window {
@@ -89,10 +90,65 @@ button("logout").onclick = async () => {
   }
 };
 
+const ENROLLMENT_MESSAGES = {
+  provisioning:
+    "Approved. Chorus is setting up the tunnel. Keep the computer running.",
+  approved: "Approved. Return to Chorus on the computer to finish setup.",
+  complete: "Setup finished. Open Chorus when the computer shows Connected.",
+  cancelled:
+    "Setup cancelled. Start a new connection from Chorus on the computer.",
+  failed:
+    "Tunnel setup failed. Ask the relay operator to check Cloudflare before reconnecting.",
+};
+
+function showApproval(
+  endpoint: string,
+  status: keyof typeof ENROLLMENT_MESSAGES
+) {
+  element("enrollment").hidden = true;
+  const label = document.createElement("span");
+  label.textContent = ENROLLMENT_MESSAGES[status];
+  element("status").replaceChildren(label);
+  if (status !== "provisioning") {
+    return;
+  }
+
+  async function refresh() {
+    if (!label.isConnected) {
+      return;
+    }
+    if (document.hidden) {
+      window.setTimeout(refresh, 5000);
+      return;
+    }
+    try {
+      const info = await json(endpoint, relayEnrollmentDescriptionSchema);
+      if (label.isConnected && info.status !== "pending") {
+        showApproval(endpoint, info.status);
+      }
+    } catch (error) {
+      if (!label.isConnected) {
+        return;
+      }
+      if (error instanceof PortalRequestError && error.status === 409) {
+        label.textContent =
+          "Setup expired or the computer was removed. Start again from Chorus.";
+      } else {
+        message(error);
+      }
+    }
+  }
+  window.setTimeout(refresh, 5000);
+}
+
 async function showEnrollment(): Promise<void> {
   const id = z.uuid().parse(location.pathname.split("/")[2]);
   const endpoint = `/v1/enrollments/${encodeURIComponent(id)}`;
   const info = await json(endpoint, relayEnrollmentDescriptionSchema);
+  if (info.status !== "pending") {
+    showApproval(endpoint, info.status);
+    return;
+  }
   element("host-name").textContent = info.label;
   element("host-id").textContent = info.hostId;
   const keyBytes = new TextEncoder().encode(
@@ -105,25 +161,16 @@ async function showEnrollment(): Promise<void> {
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
   element("enrollment").hidden = false;
-  button("approve").disabled =
-    !["pending", "provisioning"].includes(info.status) ||
-    info.expiresAt <= Date.now();
-  if (info.status === "provisioning") {
-    button("approve").textContent = "Retry tunnel setup";
-    element("status").textContent =
-      "Cloudflare is preparing this host. You can retry if setup is delayed.";
-  }
+  button("approve").disabled = info.expiresAt <= Date.now();
   button("approve").onclick = async () => {
     button("approve").disabled = true;
     try {
-      await json(
+      const result = await json(
         `${endpoint}/approve`,
-        z.object({ approved: z.literal(true) }),
+        relayEnrollmentApprovalSchema,
         { method: "POST", body: "{}" }
       );
-      element("status").textContent =
-        "Connection approved. Return to Chorus on that machine to finish.";
-      element("enrollment").hidden = true;
+      showApproval(endpoint, result.status);
     } catch (error) {
       message(error);
       button("approve").disabled = false;

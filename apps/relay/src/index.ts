@@ -31,7 +31,7 @@ const enrollment = new RelayEnrollment(
 );
 const provisioningTimer = setInterval(() => {
   enrollment.reconcileCloudflareProvisioning().catch(() => undefined);
-}, 15_000);
+}, 1000);
 provisioningTimer.unref();
 enrollment.reconcileCloudflareProvisioning().catch(() => undefined);
 const app = createRelayApp({ auth, registry, enrollment, config }).listen({

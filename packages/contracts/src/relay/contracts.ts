@@ -115,10 +115,16 @@ export const relayMachineConnectionSchema = z.union([
   relayCloudflareMachineConnectionSchema,
 ]);
 
+export const relayEnrollmentApprovalSchema = z.object({
+  approved: z.literal(true),
+  status: z.enum(["approved", "provisioning"]).default("approved"),
+});
+
 export const relayEnrollmentPollResponseSchema = z.discriminatedUnion(
   "status",
   [
     z.strictObject({ status: z.literal("pending") }),
+    z.strictObject({ status: z.literal("failed") }),
     z.strictObject({
       status: z.literal("approved"),
       connection: relayMachineConnectionSchema,
@@ -161,6 +167,7 @@ export const relayEnrollmentDescriptionSchema =
       "approved",
       "complete",
       "cancelled",
+      "failed",
     ]),
     expiresAt: z.number().int().positive(),
   });
