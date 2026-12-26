@@ -24,7 +24,8 @@
 - [x] 6. Add account portal pairing and machine UI. Code entry and QR capture reached computer confirmation in the local browser fixture. The live OAuth and host handoff remain staging checks.
 - [x] 7. Add live-board identity invalidation, cursor resume, silent socket recovery, and device budgets for connects and commands. Confirm real mobile and workload timings in staging.
 - [x] 8. Add a verified connector packaging command, an enrollment pause control, and the operator runbook.
-- [ ] Qualify the signed native installer and real Cloudflare flow on the test laptop, VPS, and phones. Run PostgreSQL integration, the staging load targets, and provider cleanup before opening registration.
+- [x] Run PostgreSQL integration against the CI image. The December 26 follow-up below supersedes the initial database skips.
+- [ ] Qualify the signed native installer and real Cloudflare flow on the test laptop, VPS, and phones. Run the staging load targets and confirm provider cleanup before opening registration.
 - [x] Verify gateway, provider, and connector code units before continuing. Focused tests, `bun run check`, and `bun run check-types` pass; PostgreSQL integration cases were skipped because `CHORUS_TEST_POSTGRES_URL` is unset.
 
 ## Phase D: Keep the audit trail
@@ -37,3 +38,18 @@
 
 - [x] Run required checks and inspect the final diff and working tree.
 - [x] Record verification limits. The local suite passed 367 tests. It skipped 13 PostgreSQL cases because the disposable database could not start under the local process restrictions. Browser confirmation used simulated relay responses. The connector packaging fixture passed without publishing installer artifacts.
+
+## PostgreSQL follow-up on December 26, 2026
+
+At `e14148b`, the [database checks](../deploy/relay/README.md#postgresql-qualification)
+passed three times on PostgreSQL 17.11 with `--rerun-each=3` (39 passes, 525
+assertions, zero skips). No fixture schemas remained. The same checks passed
+once on PostgreSQL 18.7 (13 passes, 175 assertions). The full suite with
+PostgreSQL 17.11 enabled passed 1,317 tests and skipped seven Groq voice cases.
+Lint and all nine package type checks passed.
+
+The enrollment test replaces worker instances after a simulated failed
+token request. They share a real database pool. It does not kill an operating
+system process or contact Cloudflare. The host replay test uses local session
+storage and simulated relay replies. Live transport, physical phone pairing
+and staging load tests are still open.

@@ -20,21 +20,26 @@ staging load targets before opening public registration.
 
 ### PostgreSQL qualification
 
-The real PostgreSQL suite passed against official PostgreSQL 17.11, image
-`postgres@sha256:3645570cccdfa447589da9f57dd740faa29b30938e861289a5574b6ca6b03826`.
-It covers per-account quota races, exactly 100 admissions from 105 concurrent
-registry requests, duplicate identity ownership, rollback, enrollment delivery,
-token/JWKS verification, revocation and expiration. This validates registry
-transactions; it is not a 100-tunnel throughput measurement.
+Use a disposable loopback database named `chorus_relay_test`. Set
+`CHORUS_TEST_POSTGRES_URL` to its connection URL without query parameters.
+CI uses the PostgreSQL image pinned in [the workflow](../../.github/workflows/ci.yml).
+Each run creates a random private schema and drops it on teardown. The
+integration tests skip when the variable is unset.
 
-The suite is opt-in via `CHORUS_TEST_POSTGRES_URL`, restricted to a loopback
-database named `chorus_relay_test` with no URL query overrides. It creates and
-removes a random private schema, and never discovers or clears an operator's
-database. Run `bun test ./apps/relay/src/testing/postgres.integration.test.ts
-./apps/relay/src/testing/postgres.test.ts` against an isolated test instance.
-Nine tests pass; three repeated runs pass 27 tests/294 assertions. Schema cleanup
-was verified. Normal unit runs skip these integration cases without that explicit
-test connection. No Windows browser or E2E runner is used.
+```sh
+bun test ./apps/relay/src/testing/postgres.integration.test.ts ./apps/relay/src/testing/postgres.test.ts
+```
+
+Check that the integration tests ran with no skips. They exercise quota races,
+100 admissions from 105 concurrent registry requests, duplicate identities,
+rollback, token verification and revocation. They also race QR and manual claims
+and verify that expired pairing records can be pruned without breaking retries.
+
+The Cloudflare test uses the production provider adapter with simulated HTTP
+responses. It loses responses after tunnel creation, DNS creation, token
+retrieval and DNS deletion. Fresh workers reconcile the same database and
+must retain the tunnel reservation until cleanup succeeds. Repeat provisioning
+and removal on a staging zone before admitting pilot hosts.
 
 ## Configuration and routing
 
