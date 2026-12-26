@@ -15,6 +15,7 @@ describe("WorkspaceStore pending approvals", () => {
       })
     );
 
+    await store.applyAgentEvent(agentEvent({ activity: "thinking" }));
     expect(
       store.getBoard(boardId)?.columns.approve[0]?.pendingApproval?.requestId
     ).toBe("permission-1");

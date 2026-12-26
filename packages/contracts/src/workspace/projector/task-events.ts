@@ -17,6 +17,15 @@ import {
   withTaskUpdated,
 } from "./task-state";
 
+function startCard(board: WorkspaceBoard, taskId: string): WorkspaceBoard {
+  // Recovery can replay a busy session before its outstanding requests.
+  const waiting = board.columns.approve?.find((task) => task.id === taskId);
+  if (waiting?.pendingApproval || waiting?.pendingApprovals?.length) {
+    return board;
+  }
+  return withColumns(board, moveCard(board.columns, taskId, "in_progress"));
+}
+
 export function applyCardEvent(
   board: WorkspaceBoard,
   event: CardRunStepEvent,
@@ -53,14 +62,7 @@ export function applyCardEvent(
     }
 
     case "card.started":
-      return withColumns(
-        board,
-        withTaskUpdated(
-          moveCard(board.columns, event.taskId, "in_progress"),
-          event.taskId,
-          (task) => task
-        )
-      );
+      return startCard(board, event.taskId);
 
     case "card.moved":
       return withColumns(
