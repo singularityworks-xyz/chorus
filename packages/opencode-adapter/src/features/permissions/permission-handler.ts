@@ -31,6 +31,11 @@ export class PermissionHandler {
 
   async list(directory?: string): Promise<PermissionRequest[]> {
     const result = await this.client.permission.list({ directory });
-    return result.data ?? [];
+    if (!Array.isArray(result.data)) {
+      throw new Error(
+        "OpenCode permission.list did not return pending permissions"
+      );
+    }
+    return result.data;
   }
 }

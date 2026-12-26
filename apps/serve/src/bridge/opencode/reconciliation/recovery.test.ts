@@ -10,7 +10,7 @@ import type {
   OpenCodeAdapter,
   SessionMessageWithParts,
 } from "@chorus/oc-adapter";
-import { normalizeSessionHistory } from "@chorus/oc-adapter";
+import { normalizeSessionRecovery } from "@chorus/oc-adapter";
 import { WorkspaceStore } from "../../../workspace/store";
 import { OpenCodeBridge } from "../bridge";
 
@@ -48,7 +48,7 @@ describe("OpenCodeBridge recovery", () => {
     });
     const eventTypes: string[] = [];
     const adapter = {
-      normalizeHistory: normalizeSessionHistory,
+      normalizeRecovery: normalizeSessionRecovery,
       events: {
         subscribe: mock(
           (
@@ -211,7 +211,7 @@ describe("OpenCodeBridge recovery", () => {
         },
       ] as unknown as SessionMessageWithParts[];
       const adapter = {
-        normalizeHistory: normalizeSessionHistory,
+        normalizeRecovery: normalizeSessionRecovery,
         events: {
           subscribe: mock(
             (

@@ -5,7 +5,10 @@ import { createClient as createAdapterClient } from "./features/client/client";
 import { ConfigManager } from "./features/config/config-manager";
 import { EventStream } from "./features/events/event-stream";
 import { normalizeEvent } from "./features/events/normalizer";
-import { normalizeSessionHistory } from "./features/events/normalizer/history";
+import {
+  normalizeSessionHistory,
+  normalizeSessionRecovery,
+} from "./features/events/normalizer/history";
 import { resetMessageTracking } from "./features/events/normalizer/message-tracking";
 import type { SessionMessageWithParts } from "./features/events/normalizer/types";
 import { InstanceManager } from "./features/instance/instance-manager";
@@ -40,7 +43,10 @@ export type {
 
 // biome-ignore lint/performance/noBarrelFile: package entry point from package.json `exports` — serve imports `@chorus/oc-adapter` as one specifier by design.
 export { normalizeEvent } from "./features/events/normalizer";
-export { normalizeSessionHistory } from "./features/events/normalizer/history";
+export {
+  normalizeSessionHistory,
+  normalizeSessionRecovery,
+} from "./features/events/normalizer/history";
 export { resetMessageTracking } from "./features/events/normalizer/message-tracking";
 export type {
   NormalizedActivity,
@@ -142,6 +148,11 @@ export class OpenCodeAdapter {
   normalize = (event: Event) => normalizeEvent(event, this.#normalizationScope);
   normalizeHistory = (sessionID: string, messages: SessionMessageWithParts[]) =>
     normalizeSessionHistory(sessionID, messages, this.#normalizationScope);
+
+  normalizeRecovery = (
+    sessionID: string,
+    messages: SessionMessageWithParts[]
+  ) => normalizeSessionRecovery(sessionID, messages, this.#normalizationScope);
 
   sdkVersion = sdkVersion;
   resetMessageTracking = resetMessageTracking;

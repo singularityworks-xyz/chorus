@@ -168,8 +168,8 @@ export class EventStreamReconciler {
 
   async #reconcile(directory: string): Promise<void> {
     try {
-      const adapter = await this.#options.adapterFor(directory);
       const recoverySessions = this.#options.recoverySessionIds(directory);
+      const adapter = await this.#options.adapterFor(directory);
       const recoverableSessionIds = new Set(recoverySessions);
       const [statuses, permissions, questions, histories] = await Promise.all([
         adapter.sessions.status(directory),
@@ -182,7 +182,7 @@ export class EventStreamReconciler {
                 directory,
                 limit: 200,
               });
-              return adapter.normalizeHistory(sessionID, messages);
+              return adapter.normalizeRecovery(sessionID, messages);
             } catch (error) {
               logger.warn("session-history-reconciliation-failed", {
                 directory,
@@ -195,31 +195,31 @@ export class EventStreamReconciler {
         ),
       ]);
 
-      for (const history of histories) {
-        for (const event of history) {
+      const pending = new Set(
+        [...permissions, ...questions].map((request) => request.sessionID)
+      );
+      const timestamp = Date.now();
+      for (const { sessionID, events, completed } of histories) {
+        for (const event of events) {
           await this.#options.publish(directory, event);
         }
-      }
-
-      const timestamp = Date.now();
-      for (const [sessionID, status] of Object.entries(statuses)) {
-        if (!recoverableSessionIds.has(sessionID)) {
+        const status = statuses[sessionID];
+        const active =
+          pending.has(sessionID) || (status && status.type !== "idle");
+        // OpenCode drops idle sessions from the status map, including after a crash.
+        if (!(active || completed)) {
+          await this.#options.publish(directory, {
+            activity: "error",
+            error:
+              "OpenCode stopped before confirming this task finished. Check the workspace for partial changes, then select Retry.",
+            sessionID,
+            timestamp,
+            type: "session.error",
+          });
           continue;
         }
         await this.#options.publish(directory, {
-          activity: status.type === "idle" ? "idle" : "thinking",
-          sessionID,
-          timestamp,
-          type: "session.status",
-        });
-      }
-
-      for (const sessionID of recoverySessions) {
-        if (Object.hasOwn(statuses, sessionID)) {
-          continue;
-        }
-        await this.#options.publish(directory, {
-          activity: "idle",
+          activity: active ? "thinking" : "idle",
           sessionID,
           timestamp,
           type: "session.status",
