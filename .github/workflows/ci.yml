@@ -127,6 +127,17 @@ jobs:
         run: bun run build
       - name: Production Local Entry HTTP Check
         run: bun apps/serve/src/auth/testing/production-entry-smoke.ts
+      - name: Check native host gateways with Caddy
+        run: |
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          curl --fail --location --retry 3 --silent --show-error \
+            https://github.com/caddyserver/caddy/releases/download/v2.11.7/caddy_2.11.7_linux_amd64.tar.gz \
+            --output "$dir/caddy.tar.gz"
+          echo "727b91701a392de6ebc5027509f548bf39979e5216340d0faed8fa5e69c84f8b  $dir/caddy.tar.gz" | sha256sum --check
+          tar -xzf "$dir/caddy.tar.gz" -C "$dir" caddy
+          CHORUS_PUBLIC_HOST=frp.hosts.example.test "$dir/caddy" adapt --validate --config deploy/host/Caddyfile >/dev/null
+          bun apps/serve/src/hosting/testing/gateway-smoke.ts "$dir/caddy"
 
   browser-e2e:
     name: Production Browser E2E
