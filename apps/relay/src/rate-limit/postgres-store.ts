@@ -27,11 +27,14 @@ export class PostgresRelayRateBucketStore implements RelayRateBucketStore {
     const result = await this.#pool.query(
       `INSERT INTO relay_rate_limit_buckets AS bucket
         (bucket_key, tokens, updated_at, expires_at)
-       VALUES (
+       SELECT
          $1,
          $2::double precision - 1,
          statement_timestamp(),
          statement_timestamp() + ($3::double precision * 3 * INTERVAL '1 millisecond')
+       WHERE NOT EXISTS (
+         SELECT 1 FROM relay_rate_limit_buckets AS bucket
+         WHERE bucket.bucket_key=$1 AND (${replenished}) < 1
        )
        ON CONFLICT (bucket_key) DO UPDATE SET
          tokens = (${replenished}) - 1,

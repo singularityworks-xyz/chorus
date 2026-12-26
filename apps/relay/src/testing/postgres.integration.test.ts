@@ -90,6 +90,33 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     await fixture?.close();
   });
 
+  test("declines an exhausted bucket without waiting for another worker's row lock", async () => {
+    const { config, registry, openPool } = database();
+    const pool = openPool(1);
+    await pool.query("SET lock_timeout = '250ms'");
+    const limiter = new SharedRelayRateLimiter(
+      new PostgresRelayRateBucketStore(pool),
+      config.authSecret
+    );
+    const policy = RELAY_RATE_POLICIES.hostApprovalAccount;
+    const consume = () => limiter.consume(policy, "owner");
+    for (let i = 0; i < policy.capacity; i++) {
+      expect((await consume()).allowed).toBe(true);
+    }
+    await registry.transaction(async (client) => {
+      const locked = await client.query(
+        "SELECT bucket_key FROM relay_rate_limit_buckets FOR UPDATE"
+      );
+      expect(locked.rowCount).toBe(1);
+      expect((await consume()).allowed).toBe(false);
+    });
+    await registry.pool.query(
+      "UPDATE relay_rate_limit_buckets SET tokens=0,updated_at=now()-interval '5 minutes'"
+    );
+    expect((await consume()).allowed).toBe(true);
+    expect((await consume()).allowed).toBe(false);
+  });
+
   test("serializes concurrent per-account reservations without oversubscribing", async () => {
     const { registry, owner, publicKey } = database();
     const account = await owner();
