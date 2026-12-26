@@ -82,6 +82,13 @@ function makeMockBoardTasks() {
       taskId,
       timestamp: 123,
     })),
+    redirectTask: mock(async (boardId: string, taskId: string) => ({
+      boardId,
+      taskId,
+      sessionId: "sess-123",
+      status: "accepted" as const,
+      timestamp: 123,
+    })),
     abortTask: mock(async (boardId: string, taskId: string) => ({
       boardId,
       sessionId: "sess-123",

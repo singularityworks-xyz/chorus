@@ -1,11 +1,16 @@
 import { join } from "node:path";
-import { expect, type Page } from "@playwright/test";
-import { E2E_REPO_DIR, OPENCODE_PORT } from "./serve-env";
+import { expect, type Locator, type Page } from "@playwright/test";
+import {
+  activityBoard,
+  advance,
+  createBoard,
+  expectOneExecution,
+  selectBoard,
+  startPlan,
+} from "./activity-fixture";
 import { waitForSyncLive } from "./sync-state";
-import { signIn, test } from "./workspace-fixture";
+import { test } from "./workspace-fixture";
 
-const boardTitle = "Board activity walkthrough";
-const taskTitle = "Improve the board activity panel";
 const finalToolOutput = "Line 28: exported board configuration";
 const command = "  git status --short\ngit diff --stat\n";
 const firstTurnLabel = /^Turn 1/;
@@ -17,69 +22,21 @@ const responseLabel = /^Response/;
 const thinkingLabel =
   /Thinking|Triangulating|Connecting the dots|Working through it/;
 
-async function advance(
-  action: "enable" | "tool" | "delta" | "response" | "complete"
-) {
-  const response = await fetch(
-    `http://127.0.0.1:${OPENCODE_PORT}/fixture/activity`,
-    {
-      body: JSON.stringify(action),
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    }
+async function openChildTranscript(log: Locator) {
+  const child = log.getByRole("button", { name: childLabel });
+  await expect(child).toHaveAttribute("aria-expanded", "false");
+  await child.click();
+  const childId = await child.getAttribute("aria-controls");
+  const childLog = log.locator(`[id="${childId}"]`);
+  await childLog.getByRole("button", { name: firstTurnLabel }).click();
+  await childLog.getByRole("button", { name: responseLabel }).click();
+  await expect(childLog).toContainText(
+    "The child session found the board fixture."
   );
-  expect(response.ok, `Fixture ${action} returned ${response.status}`).toBe(
-    true
-  );
-}
-
-async function createBoard(page: Page) {
-  const origin = new URL(page.url()).origin;
-  for (const mutation of [
-    {
-      type: "preference.default_model.set",
-      payload: { model: { providerID: "fixture", modelID: "scripted" } },
-    },
-    {
-      type: "board.create",
-      payload: {
-        seed: {
-          repo: {
-            directory: E2E_REPO_DIR,
-            sandboxes: [],
-            worktree: E2E_REPO_DIR,
-          },
-          title: boardTitle,
-        },
-      },
-    },
-  ]) {
-    const response = await page.request.post("/api/workspace", {
-      headers: { origin },
-      data: {
-        baseRevision: null,
-        clientId: "playwright-activity",
-        mutationId: crypto.randomUUID(),
-        ...mutation,
-      },
-    });
-    expect(response.ok()).toBe(true);
-  }
-}
-
-async function selectBoard(page: Page, mobile: boolean) {
-  if (mobile) {
-    const chip = page.locator(`button[data-board-title="${boardTitle}"]`);
-    if (await chip.count()) {
-      await chip.click();
-    }
-    await expect(page.getByRole("heading", { name: boardTitle })).toBeVisible();
-    await page.getByRole("button", { name: "Create Task" }).tap();
-  } else {
-    await page.getByRole("combobox").click();
-    await page.getByRole("option", { name: boardTitle }).click();
-    await page.getByRole("button", { name: "Fit view" }).click();
-  }
+  await childLog
+    .getByText("The child session found the board fixture.")
+    .scrollIntoViewIfNeeded();
+  return { child, childLog };
 }
 
 async function capture(page: Page, project: string, state: string) {
@@ -92,20 +49,8 @@ async function capture(page: Page, project: string, state: string) {
 test("streams an expandable activity log and keeps the Review plan visible", async ({
   page,
 }, testInfo) => {
-  await advance("enable");
-  await signIn(page);
-  await waitForSyncLive(page);
-  await createBoard(page);
   const mobile = testInfo.project.name === "mobile";
-  await selectBoard(page, mobile);
-  await page.getByRole("button", { name: "Auto review mode" }).click();
-  await expect(
-    page.getByRole("button", { name: "Manual review mode" })
-  ).toBeEnabled();
-  const composer = page.getByRole("textbox", { name: "Prompt Chorus" });
-  await composer.fill(taskTitle);
-  await composer.press("Enter");
-
+  await startPlan(page, mobile);
   const showActivity = page.getByRole("button", { name: "Show run activity" });
   const log = page.getByRole("region", { name: "Run activity log" });
   await expect(showActivity).toHaveAttribute("aria-expanded", "false");
@@ -181,27 +126,18 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
   }
   await commandText.scrollIntoViewIfNeeded();
   await capture(page, testInfo.project.name, "exact-command");
-  const child = log.getByRole("button", { name: childLabel });
-  await expect(child).toHaveAttribute("aria-expanded", "false");
-  await child.click();
-  const childId = await child.getAttribute("aria-controls");
-  const childLog = log.locator(`[id="${childId}"]`);
-  await childLog.getByRole("button", { name: firstTurnLabel }).click();
-  await childLog.getByRole("button", { name: responseLabel }).click();
-  await expect(childLog).toContainText(
-    "The child session found the board fixture."
-  );
-  await childLog
-    .getByText("The child session found the board fixture.")
-    .scrollIntoViewIfNeeded();
+  const { child, childLog } = await openChildTranscript(log);
   await capture(page, testInfo.project.name, "nested-subagent");
   await child.click();
+  await expect(childLog).toHaveAttribute("inert", "");
   await log.evaluate((element) => {
     element.scrollTop = 0;
   });
   await expect(jump).toBeVisible();
   await advance("response");
-  const response = log.getByRole("button", { name: responseLabel });
+  const response = log
+    .getByRole("button", { name: responseLabel })
+    .and(page.locator("button:not([inert] *)"));
   await expect(response).toHaveAttribute("aria-expanded", "false");
   await expect.poll(() => log.evaluate((element) => element.scrollTop)).toBe(0);
   await jump.click();
@@ -277,4 +213,66 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
       .toBeLessThanOrEqual((page.viewportSize()?.height ?? 0) + 1);
   }
   await capture(page, testInfo.project.name, "done");
+});
+
+test("recovers one transcript and a pending permission across board switches and reload", async ({
+  page,
+  isMobile,
+}) => {
+  await startPlan(page, isMobile);
+  await advance("tool");
+  await advance("delta");
+  await advance("complete");
+  await page.getByRole("button", { name: "Finalize & Implement" }).click();
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await expect(approve).toBeEnabled();
+  const other = "Unrelated board";
+  await createBoard(page, other);
+  if (isMobile) {
+    await expect(
+      page.locator(`button[data-board-title="${other}"]`)
+    ).toBeVisible();
+  }
+  await selectBoard(page, other, isMobile);
+  if (isMobile) {
+    await expect(approve).toHaveCount(0);
+  } else {
+    const unrelated = page
+      .locator(".react-flow__node")
+      .filter({ has: page.getByRole("heading", { name: other }) });
+    await expect(unrelated).toHaveCount(1);
+    await expect(
+      unrelated.getByRole("button", { name: "Show run activity" })
+    ).toHaveCount(0);
+    await expect(
+      unrelated.getByRole("button", { name: "Approve", exact: true })
+    ).toHaveCount(0);
+  }
+  await selectBoard(page, activityBoard, isMobile);
+  await expect(approve).toBeEnabled();
+  await page.reload();
+  await waitForSyncLive(page);
+  await expect(approve).toBeEnabled();
+  await page.getByRole("button", { name: "Show run activity" }).click();
+  const log = page.getByRole("region", { name: "Run activity log" });
+  await log.getByRole("button", { name: firstTurnLabel }).click();
+  await log.getByRole("button", { name: commandLabel }).click();
+  const commandText = log
+    .locator("code")
+    .filter({ hasText: "git status --short" });
+  await expect(commandText).toHaveCount(1);
+  expect(await commandText.textContent()).toBe(command);
+  await log.getByRole("button", { name: readLabel }).click();
+  await expect(log).toContainText("src/board.ts");
+  await expect(log).not.toContainText(finalToolOutput);
+  await openChildTranscript(log);
+  await approve.click();
+  await expect(
+    page.getByRole("button", { name: "Stop", exact: true })
+  ).toBeEnabled();
+  await advance("complete");
+  await expect(page.getByRole("region", { name: "Result" })).toContainText(
+    "Build complete"
+  );
+  await expectOneExecution();
 });

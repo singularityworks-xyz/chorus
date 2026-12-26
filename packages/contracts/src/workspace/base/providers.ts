@@ -112,6 +112,14 @@ export const opencodeProviderAuthCatalogSchema = z.object({
   methods: z.array(opencodeProviderAuthMethodSchema),
 });
 
+function isProviderUrl(url: URL) {
+  return (
+    !(url.username || url.password) &&
+    (url.protocol === "https:" ||
+      (url.protocol === "http:" && isLocalHttpOrigin(url.origin)))
+  );
+}
+
 export const opencodeProviderOauthAuthorizationSchema = z.object({
   instructions: z.string().min(1),
   method: z.union([z.literal("auto"), z.literal("code")]),
@@ -122,11 +130,7 @@ export const opencodeProviderOauthAuthorizationSchema = z.object({
       if (!URL.canParse(value)) {
         return false;
       }
-      const url = new URL(value);
-      return (
-        !(url.username || url.password) &&
-        (url.protocol === "https:" || isLocalHttpOrigin(url.origin))
-      );
+      return isProviderUrl(new URL(value));
     }),
 });
 
@@ -163,14 +167,7 @@ const customProviderBaseURLSchema = z
       return false;
     }
     const url = new URL(value);
-    return (
-      !(
-        url.username ||
-        url.password ||
-        customProviderURLSuffix.test(url.href)
-      ) &&
-      (url.protocol === "https:" || isLocalHttpOrigin(url.origin))
-    );
+    return isProviderUrl(url) && !customProviderURLSuffix.test(url.href);
   }, "Enter an HTTPS base URL or a localhost HTTP URL without a query or fragment.")
   .transform((value) => new URL(value).href.replace(trailingSlashes, ""));
 

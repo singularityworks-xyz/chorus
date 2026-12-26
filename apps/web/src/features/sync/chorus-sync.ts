@@ -44,7 +44,6 @@ export class ChorusSync {
 
   // One resync covers every gap in the same event burst.
   #resyncInFlight = false;
-  #resyncStartedAt = 0;
 
   #state: ChorusSyncState = {
     lastError: null,
@@ -150,15 +149,10 @@ export class ChorusSync {
       return;
     }
     const timeout =
-      this.#connectionHead === null
+      this.#state.status === "connecting"
         ? SOCKET_CONNECT_TIMEOUT_MS
         : SOCKET_SILENCE_TIMEOUT_MS;
-    const now = this.#now();
-    if (
-      now - this.#lastSocketActivity >= timeout ||
-      (this.#resyncInFlight &&
-        now - this.#resyncStartedAt >= SOCKET_CONNECT_TIMEOUT_MS)
-    ) {
+    if (this.#now() - this.#lastSocketActivity >= timeout) {
       this.#closeSocket();
       this.#setState({
         lastError: "Connection stopped responding",
@@ -185,7 +179,7 @@ export class ChorusSync {
     }
 
     this.#resyncInFlight = true;
-    this.#resyncStartedAt = this.#now();
+    this.#lastSocketActivity = this.#now();
     this.#setState({ status: "connecting" });
     try {
       this.#socket.send(JSON.stringify({ type: "resync" }));
@@ -347,13 +341,17 @@ export class ChorusSync {
     if (frame === null) {
       return;
     }
-    this.#lastSocketActivity = this.#now();
+    // A heartbeat proves transport liveness, not progress towards a usable board.
+    if (this.#state.status === "live") {
+      this.#lastSocketActivity = this.#now();
+    }
 
     switch (frame.type) {
       case "ready": {
         this.#handshakeInFlight = false;
         this.#connectionWorkspaceId = frame.workspaceId ?? null;
         this.#connectionHead = frame.head;
+        this.#lastSocketActivity = this.#now();
 
         this.#backoff.reset();
         if (
@@ -415,6 +413,7 @@ export class ChorusSync {
   }
 
   #applySnapshot(snapshot: VersionedSnapshot, seq: number): void {
+    this.#lastSocketActivity = this.#now();
     this.#resyncInFlight = false;
 
     this.#setState({
@@ -460,6 +459,9 @@ export class ChorusSync {
       return;
     }
 
+    if (!this.#resyncInFlight) {
+      this.#lastSocketActivity = this.#now();
+    }
     this.#setState({ lastError: null, lastSeq: decision.nextSeq });
     if (
       this.#state.snapshot &&

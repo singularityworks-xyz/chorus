@@ -61,6 +61,9 @@ export function ActivityLog({
       return;
     }
     const observer = new ResizeObserver(() => {
+      if (followsLatest.current) {
+        scrollArea.scrollTop = scrollArea.scrollHeight;
+      }
       const nearLatest = isNearLatestScrollPosition(scrollArea);
       followsLatest.current = nearLatest;
       setShowJump(!nearLatest);

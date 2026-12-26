@@ -21,7 +21,6 @@ import {
   createOpenCodeEnvironment,
   resolveOpenCodeBinary,
 } from "../src/opencode/process-manager/runtime";
-import { DEFAULT_SESSION_TIMEOUT_MS } from "../src/tasks/session-watchdog";
 
 const ROOT_PREFIX = "chorus-real-engine-recovery-";
 const TOKEN = "serve-real-engine-recovery-fixture-token";
@@ -929,13 +928,13 @@ try {
     })
   );
   await waitFor(
-    "interrupted task to reach an explicit failed or timed-out outcome",
+    "interrupted task to reach an explicit failed outcome",
     async () => {
       const snapshot = workspaceSnapshotSchema.parse(
         await request(baseUrl, cookie, "/workspace")
       );
       const { task } = taskFor(snapshot, board.boardId, interrupted.taskId);
-      return task?.outcome === "failed" || task?.outcome === "timed_out";
+      return task?.outcome === "failed";
     },
     async () => ({
       bridge: await request(baseUrl, cookie, "/bridge/status"),
@@ -948,8 +947,7 @@ try {
         board.boardId,
         interrupted.taskId
       ),
-    }),
-    DEFAULT_SESSION_TIMEOUT_MS + 30_000
+    })
   );
   const failedSnapshot = workspaceSnapshotSchema.parse(
     await request(baseUrl, cookie, "/workspace")
@@ -959,10 +957,7 @@ try {
     board.boardId,
     interrupted.taskId
   );
-  if (
-    !failedTask?.errorMessage?.trim() ||
-    (failedTask.outcome !== "failed" && failedTask.outcome !== "timed_out")
-  ) {
+  if (!failedTask?.errorMessage?.trim() || failedTask.outcome !== "failed") {
     throw new Error(
       "The interrupted OpenCode task did not retain a visible failure message."
     );
@@ -1011,7 +1006,12 @@ try {
           (candidate) => candidate.id === retry.taskId
         ) &&
           task?.outcome === "succeeded" &&
-          task.retryOf === interrupted.taskId
+          task.retryOf === interrupted.taskId &&
+          task.run?.steps.some(
+            (step) =>
+              step.kind === "response" &&
+              step.content?.includes(RESPONSE_MARKER)
+          )
       );
     },
     async () => ({

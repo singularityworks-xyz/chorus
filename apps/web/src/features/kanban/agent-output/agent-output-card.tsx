@@ -11,6 +11,7 @@ import {
   getActivitySummary,
   thinkingLabels,
 } from "./activity-status";
+import { TaskRedirect } from "./task-redirect";
 import type { AgentRunContext, AgentStep } from "./types";
 import { useActivityRecovery } from "./use-activity-recovery";
 
@@ -88,9 +89,11 @@ export function AgentOutputCard({
   taskId,
 }: AgentOutputCardProps) {
   const logId = useId();
+  const redirectId = useId();
   const statusId = useId();
   const steps = run?.steps ?? EMPTY_AGENT_STEPS;
   const activitySummary = getActivitySummary(steps);
+  const [redirectOpen, setRedirectOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const recovery = useActivityRecovery({ boardId, isActive, steps, taskId });
   const [aborting, setAborting] = useState(false);
@@ -122,7 +125,7 @@ export function AgentOutputCard({
   }
 
   const activityHeader = (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className="flex min-w-0 items-center gap-1">
       <button
         aria-controls={logId}
         aria-describedby={isActive ? statusId : undefined}
@@ -166,9 +169,22 @@ export function AgentOutputCard({
           </span>
         )}
       </button>
+      {isActive && run?.sessionId && (
+        <button
+          aria-controls={redirectId}
+          aria-expanded={redirectOpen}
+          aria-label={redirectOpen ? "Close redirect" : "Redirect"}
+          className="nodrag ml-auto min-h-7 pointer-coarse:min-h-11 shrink-0 rounded-xs px-1.5 font-medium text-sky-200 text-xs hover:bg-sky-300/10 disabled:opacity-50"
+          disabled={stopping}
+          onClick={() => setRedirectOpen(!redirectOpen)}
+          type="button"
+        >
+          {redirectOpen ? "Close" : "Redirect"}
+        </button>
+      )}
       {isActive && (
         <button
-          className="nodrag inline-flex min-h-7 shrink-0 items-center gap-1 rounded-xs px-1.5 font-medium text-rose-300 text-xs transition-colors hover:bg-rose-500/10 focus-visible:outline-rose-300 disabled:cursor-wait disabled:opacity-50"
+          className="nodrag inline-flex min-h-7 pointer-coarse:min-h-11 shrink-0 items-center gap-1 rounded-xs px-1.5 font-medium text-rose-300 text-xs transition-colors hover:bg-rose-500/10 focus-visible:outline-rose-300 disabled:cursor-wait disabled:opacity-50"
           disabled={stopping}
           onClick={handleAbort}
           title="Interrupt agent"
@@ -184,6 +200,16 @@ export function AgentOutputCard({
   return (
     <div className="min-w-0">
       {activityHeader}
+      {isActive && run?.sessionId && (
+        <div hidden={!redirectOpen} id={redirectId}>
+          <TaskRedirect
+            boardId={boardId}
+            disabled={stopping}
+            key={taskId}
+            taskId={taskId}
+          />
+        </div>
+      )}
       <ActivityPanel id={logId} open={expanded}>
         <ActivityLog
           isActive={isActive}

@@ -26,6 +26,7 @@ export class OpenCodeProcessManager {
   readonly #directory: string;
   readonly #databasePath: string | undefined;
   readonly #readinessTimeoutMs: number;
+  readonly #shutdownGraceMs: number;
   readonly #maxRestarts: number;
   #observedVersion: string | null = null;
   #ready = false;
@@ -49,11 +50,13 @@ export class OpenCodeProcessManager {
     directory: string;
     databasePath?: string;
     readinessTimeoutMs?: number;
+    shutdownGraceMs?: number;
     maxRestarts?: number;
     expectedVersion?: string;
     adoptExisting?: boolean;
     spawnEngine?: EngineSpawner;
   }) {
+    this.#shutdownGraceMs = options.shutdownGraceMs ?? 5000;
     this.#port = options.port ?? DEFAULT_OPENCODE_PORT;
     this.#hostname = options.hostname ?? DEFAULT_OPENCODE_HOSTNAME;
     this.#baseUrl =
@@ -465,9 +468,17 @@ export class OpenCodeProcessManager {
     }
 
     logger.info("opencode-stopping");
-    this.#proc = null;
     proc.kill("SIGTERM");
-    await proc.exited.catch(() => undefined);
+    const deadline = setTimeout(() => {
+      if (this.#proc === proc) {
+        proc.kill("SIGKILL");
+      }
+    }, this.#shutdownGraceMs);
+    try {
+      await proc.exited;
+    } finally {
+      clearTimeout(deadline);
+    }
   }
 
   async forceKill(): Promise<void> {

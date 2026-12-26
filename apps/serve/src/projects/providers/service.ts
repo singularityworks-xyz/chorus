@@ -231,14 +231,22 @@ export class ProviderService {
     }
 
     const credential = credentials.find(({ id }) => id === providerID);
-    if (
-      credential &&
-      (credential.type !== "api" || !(sameConfiguration || apiKey))
-    ) {
+    if (credential && credential.type !== "api") {
       return { kind: "conflict" } as const;
     }
 
-    if (apiKey && !(await providers.setApiAuth({ key: apiKey, providerID }))) {
+    // A previous attempt may have stored the key before config persistence failed.
+    if (credential && !sameConfiguration) {
+      if (
+        !apiKey ||
+        (await this.#credentialStore.readApiKey(providerID)) !== apiKey
+      ) {
+        return { kind: "conflict" } as const;
+      }
+    } else if (
+      apiKey &&
+      !(await providers.setApiAuth({ key: apiKey, providerID }))
+    ) {
       return { kind: "save_failed" } as const;
     }
     const updated = await config.updateGlobal({

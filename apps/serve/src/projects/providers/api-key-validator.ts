@@ -189,14 +189,15 @@ function validationFromProbe(
 async function validateByComparison(
   target: Extract<ApiKeyTarget, { kind: "compare" }>,
   key: string,
-  request: RequestProbe
-): Promise<Validation> {
+  request: RequestProbe,
+  redirect: RequestInit["redirect"] = "error"
+): Promise<Exclude<Validation, "unsupported">> {
   // An endpoint that accepts arbitrary credentials cannot prove that a key works.
   const invalidKey = `sk-chorus-control-${crypto.randomUUID()}`;
   if (target.probe) {
     const [submitted, control] = await Promise.all([
-      runProbe(target.probe, key, request),
-      runProbe(target.probe, invalidKey, request),
+      runProbe(target.probe, key, request, undefined, redirect),
+      runProbe(target.probe, invalidKey, request, undefined, redirect),
     ]);
     if (
       submitted === "denied" ||
@@ -231,18 +232,19 @@ const customModelList = z.object({
   data: z.array(z.object({ id: z.string() })),
 });
 
-export async function validateCustomProviderApiKey(
-  baseURL: string,
-  key: string
-) {
-  return validationFromProbe(
-    await runProbe(
-      { auth: "bearer", response: customModelList, url: `${baseURL}/models` },
-      key,
-      fetch,
-      undefined,
-      "manual"
-    )
+export function validateCustomProviderApiKey(baseURL: string, key: string) {
+  return validateByComparison(
+    {
+      kind: "compare",
+      probe: {
+        auth: "bearer",
+        response: customModelList,
+        url: `${baseURL}/models`,
+      },
+    },
+    key,
+    fetch,
+    "manual"
   );
 }
 

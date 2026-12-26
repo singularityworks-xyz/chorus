@@ -97,7 +97,7 @@ describe("card lifecycle events", () => {
     }
   });
 
-  test("pending request descriptors survive resume until the request is resolved", () => {
+  test("replayed activity cannot hide a question before resolution", () => {
     const waiting = applyEventToBoard(makeBoard(), {
       boardId: BOARD,
       kind: "question",
@@ -131,9 +131,9 @@ describe("card lifecycle events", () => {
       ts: T0 + 1,
       type: "card.started",
     });
-    expect(
-      columnOf(resumed, "in_progress")[0]?.pendingApproval?.requestId
-    ).toBe("question-1");
+    expect(columnOf(resumed, "approve")[0]?.pendingApproval?.requestId).toBe(
+      "question-1"
+    );
 
     const resolved = applyEventToBoard(resumed, {
       boardId: BOARD,
@@ -142,10 +142,14 @@ describe("card lifecycle events", () => {
       ts: T0 + 2,
       type: "card.approval_resolved",
     });
-    expect(
-      columnOf(resolved, "in_progress")[0]?.pendingApproval
-    ).toBeUndefined();
-    expect(columnOf(resolved, "in_progress")[0]?.pendingApprovals).toEqual([]);
+    expect(columnOf(resolved, "approve")[0]?.pendingApproval).toBeUndefined();
+    const started = applyEventToBoard(resolved, {
+      boardId: BOARD,
+      taskId: TASK,
+      ts: T0 + 3,
+      type: "card.started",
+    });
+    expect(columnOf(started, "in_progress")[0]?.pendingApprovals).toEqual([]);
   });
 
   test("resolving one request preserves other pending requests", () => {

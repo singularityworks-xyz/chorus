@@ -32,6 +32,14 @@ export const boardTaskCommandResponseSchema = z.object({
   timestamp: z.number(),
 });
 
+export const MAX_REDIRECT_LENGTH = 4000;
+export const boardTaskRedirectInputSchema = z.strictObject({
+  text: z.string().trim().min(1).max(MAX_REDIRECT_LENGTH),
+});
+export type BoardTaskRedirectInput = z.infer<
+  typeof boardTaskRedirectInputSchema
+>;
+
 export const boardTaskFinalizeReviewInputSchema = z.object({
   answers: z.array(z.string()).optional(),
   plan: z.string(),

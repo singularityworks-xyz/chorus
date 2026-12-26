@@ -165,7 +165,7 @@ export function ModelPicker({
       <Popover.Portal>
         <Popover.Positioner
           align="start"
-          className="isolate z-50 outline-none"
+          className="isolate z-[52] outline-none"
           side="top"
           sideOffset={10}
         >

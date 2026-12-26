@@ -199,7 +199,7 @@ function customProviderErrorMessage(code?: unknown): string {
     case "custom_provider_id_in_use":
       return "That provider ID is already in use. Choose a different ID for this endpoint.";
     case "custom_provider_validation_unavailable":
-      return "Could not verify the key at the endpoint's /models URL. Check the base URL and try again.";
+      return "Could not verify the key. Check that /models rejects invalid keys. If the provider needs no authentication, leave the key blank.";
     case "local_provider_request_required":
       return "Open Chorus on the host to configure custom endpoints.";
     case "provider_api_key_invalid":

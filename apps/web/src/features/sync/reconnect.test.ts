@@ -1,11 +1,47 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { ChorusSync } from "./chorus-sync";
-import { makeSync, openSocket } from "./test-support";
+import {
+  liveSocket,
+  makeSync,
+  openSocket,
+  TEST_WORKSPACE_ID,
+} from "./test-support";
 import { FakeScheduler, FakeSocket, FakeStorage } from "./testing";
 
 beforeEach(() => FakeSocket.reset());
 
 describe("reconnect scheduling", () => {
+  test.each([
+    "hello",
+    "snapshot",
+    "resync",
+  ])("heartbeats cannot hide a stalled %s", (stage) => {
+    let now = 0;
+    const scheduler = new FakeScheduler();
+    const sync = new ChorusSync({
+      cancel: scheduler.cancel,
+      createSocket: (url) => new FakeSocket(url),
+      now: () => now,
+      schedule: scheduler.schedule,
+      url: "ws://localhost:2000/ws",
+    });
+    const socket = stage === "resync" ? liveSocket(sync) : openSocket(sync);
+    if (stage === "snapshot") {
+      socket.emit({ head: 1, type: "ready", workspaceId: TEST_WORKSPACE_ID });
+    }
+    if (stage === "resync") {
+      sync.requestResync();
+    }
+    now = 11_000;
+    socket.emit({ at: now, type: "ping" });
+    sync.checkConnection();
+    expect(socket.closed).toBe(false);
+    now = 13_000;
+    sync.checkConnection();
+    expect(socket.closed).toBe(true);
+    expect(scheduler.pending).toHaveLength(1);
+  });
+
   test("a silent socket closes and schedules one retry", () => {
     let now = 0;
     const scheduler = new FakeScheduler();
