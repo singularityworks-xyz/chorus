@@ -20,6 +20,7 @@ import { RELAY_RATE_POLICIES } from "../rate-limit/policies";
 import { PostgresRelayRateBucketStore } from "../rate-limit/postgres-store";
 import { SharedRelayRateLimiter } from "../rate-limit/shared";
 import { RelayRegistry, RelayRegistryError } from "../registry/service";
+import { createCloudflareFixture, tunnelId } from "./cloudflare";
 import { createPostgresFixture } from "./postgres";
 
 const databaseUrl = process.env.CHORUS_TEST_POSTGRES_URL;
@@ -279,33 +280,28 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     expect(await registry.listHosts(account.id)).toHaveLength(1);
   }, 20_000);
 
-  test("retries Cloudflare provisioning safely and revokes its delivered credential", async () => {
+  test("workers recover a single tunnel after lost responses and retain its quota until cleanup", async () => {
     const { registry, relay, publicKey, owner, config } = database();
     const account = await owner();
     const hostId = crypto.randomUUID();
-    let attempts = 0;
-    let removals = 0;
-    const cloudflareEnrollment = new RelayEnrollment(registry, relay, config, {
-      provision(input) {
-        attempts += 1;
-        if (attempts === 1) {
-          throw new Error("temporary provider outage");
-        }
-        return Promise.resolve({
-          ...input,
-          tunnelId: crypto.randomUUID(),
-          tunnelToken: "private-tunnel-token",
-        });
-      },
-      remove() {
-        removals += 1;
-        if (removals === 1) {
-          throw new Error("temporary cleanup outage");
-        }
-        return Promise.resolve();
-      },
-    });
-    const request = await cloudflareEnrollment.begin({
+    const cloudflare = createCloudflareFixture([
+      "createTunnel",
+      "createDns",
+      "getToken",
+      "deleteDns",
+    ]);
+    const worker = () =>
+      new RelayEnrollment(
+        new RelayRegistry(registry.pool, {
+          ...config,
+          maxCloudflareTunnels: 1,
+        }),
+        relay,
+        config,
+        cloudflare.provider
+      );
+    const first = worker();
+    const request = await first.begin({
       hostId,
       label: "Cloudflare host",
       publicKey,
@@ -317,21 +313,25 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     };
 
     await expect(
-      cloudflareEnrollment.approve(
-        request.enrollmentId,
-        account.id,
-        account.headers
-      )
-    ).rejects.toThrow("temporary provider outage");
-    expect(
-      (await cloudflareEnrollment.describe(request.enrollmentId)).status
-    ).toBe("provisioning");
-    await cloudflareEnrollment.approve(
-      request.enrollmentId,
-      account.id,
-      account.headers
+      first.approve(request.enrollmentId, account.id, account.headers)
+    ).rejects.toMatchObject({ code: "unavailable" });
+    expect((await first.describe(request.enrollmentId)).status).toBe(
+      "provisioning"
     );
-    const approved = await cloudflareEnrollment.poll(poll);
+    expect(cloudflare.tunnel?.id).toBe(tunnelId);
+    expect(cloudflare.records).toHaveLength(1);
+
+    const second = worker();
+    const third = worker();
+    await registry.pool.query(
+      "UPDATE relay_enrollments SET next_attempt_at=now() WHERE enrollment_id=$1",
+      [request.enrollmentId]
+    );
+    await Promise.all([
+      second.reconcileCloudflareProvisioning(),
+      third.reconcileCloudflareProvisioning(),
+    ]);
+    const approved = await second.poll(poll);
     if (approved.status !== "approved") {
       throw new Error("Cloudflare enrollment was not approved");
     }
@@ -339,29 +339,53 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
       hostId,
       hostname: `h-${hostId.replaceAll("-", "")}.${config.hostsDomain}`,
       provider: "cloudflare",
-      tunnelToken: "private-tunnel-token",
+      tunnelId,
+      tunnelToken: "opaque-tunnel-token",
     });
-    expect(attempts).toBe(2);
+    expect(await third.poll(poll)).toEqual(approved);
+    expect(
+      cloudflare.calls
+        .filter((call) => call.method === "POST")
+        .map((call) => call.path.split("/").at(-1))
+    ).toEqual(["cfd_tunnel", "dns_records"]);
+    expect(
+      cloudflare.calls.filter((call) => call.path.endsWith("/token"))
+    ).toHaveLength(2);
     const envelope = await registry.pool.query<{ value: string }>(
       "SELECT credential_envelope AS value FROM relay_enrollments WHERE enrollment_id=$1",
       [request.enrollmentId]
     );
-    expect(envelope.rows[0]?.value).not.toContain("private-tunnel-token");
+    expect(envelope.rows[0]?.value).not.toContain("opaque-tunnel-token");
 
-    await expect(
-      cloudflareEnrollment.revokeHost(account.id, hostId)
-    ).rejects.toThrow("temporary cleanup outage");
+    await expect(second.revokeHost(account.id, hostId)).rejects.toMatchObject({
+      code: "unavailable",
+    });
     expect((await registry.listHosts(account.id))[0]?.state).toBe("removing");
+    expect(cloudflare.records).toHaveLength(0);
+    expect(cloudflare.tunnel?.id).toBe(tunnelId);
+    await expect(third.poll(poll)).rejects.toThrow("invalid_enrollment");
+    const next = await third.begin({
+      hostId: crypto.randomUUID(),
+      label: "Next host",
+      publicKey,
+    });
+    const approveNext = () =>
+      third.approve(next.enrollmentId, account.id, account.headers);
+    await expect(approveNext()).rejects.toThrow("capacity");
     await registry.pool.query(
       "UPDATE relay_hosts SET cleanup_after=now() WHERE host_id=$1",
       [hostId]
     );
-    await cloudflareEnrollment.reconcileCloudflareProvisioning();
-    expect(removals).toBe(2);
+    await Promise.all([
+      second.reconcileCloudflareProvisioning(),
+      third.reconcileCloudflareProvisioning(),
+    ]);
+    expect(cloudflare.tunnel).toBeNull();
+    expect(cloudflare.records).toHaveLength(0);
     expect(await registry.findHost(hostId)).toBeNull();
-    await expect(cloudflareEnrollment.poll(poll)).rejects.toThrow(
-      "invalid_enrollment"
-    );
+    await expect(third.poll(poll)).rejects.toThrow("invalid_enrollment");
+    await approveNext();
+    expect((await third.describe(next.enrollmentId)).status).toBe("approved");
   }, 20_000);
 
   test("claims a pairing code once and binds handoff retries to the same host browser", async () => {
