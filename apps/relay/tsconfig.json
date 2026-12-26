@@ -12,5 +12,9 @@
     "types": ["bun"]
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["src/portal/client.ts"]
+  "exclude": [
+    "src/portal/client.ts",
+    "src/portal/pairing.ts",
+    "src/portal/request.ts"
+  ]
 }

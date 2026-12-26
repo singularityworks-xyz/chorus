@@ -30,6 +30,7 @@ describe("relay HTTP authorization", () => {
         ["GET", "/v1/hosts"],
         ["GET", `/v1/enrollments/${id}`],
         ["POST", `/v1/enrollments/${id}/approve`],
+        ["POST", "/v1/pairing/claim"],
         ["DELETE", `/v1/hosts/${id}`],
       ]) {
         const response = await app.handle(
@@ -59,6 +60,36 @@ describe("relay HTTP authorization", () => {
         "frame-ancestors 'none'"
       );
       expect(await portal.text()).toContain("Your work runs on your machines");
+      const pairing = await app.handle(
+        new Request(`${config.accountOrigin}/pair`)
+      );
+      expect(pairing.status).toBe(200);
+      expect(pairing.headers.get("cache-control")).toBe("no-store");
+      expect(pairing.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(pairing.headers.get("content-security-policy")).not.toContain(
+        "challenges.cloudflare.com"
+      );
+      expect(await pairing.text()).toContain("One-time code");
+      const signIn = await app.handle(
+        new Request(`${config.accountOrigin}/pair/sign-in`)
+      );
+      expect(signIn.status).toBe(200);
+      expect(signIn.headers.get("content-security-policy")).toContain(
+        "challenges.cloudflare.com"
+      );
+      const pausedApp = createRelayApp({
+        auth,
+        registry,
+        enrollment,
+        config: { ...config, enrollmentMode: "paused" },
+      });
+      const paused = await pausedApp.handle(
+        new Request(`${config.accountOrigin}/v1/enrollments`, {
+          method: "POST",
+        })
+      );
+      expect(paused.status).toBe(503);
+      expect(await paused.json()).toEqual({ code: "enrollment_paused" });
     } finally {
       database.close();
       await pool.end();

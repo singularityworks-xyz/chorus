@@ -1,6 +1,7 @@
 import {
   isLocalHttpOrigin,
   LOCAL_PROVIDER_ORIGIN_HEADER,
+  REMOTE_INGRESS_HEADER,
 } from "@chorus/contracts";
 import { cookies, headers as requestHeaders } from "next/headers";
 import { mutationOriginMatches } from "./request-origin";
@@ -110,6 +111,10 @@ async function proxyToServe(
 
   try {
     const headers = new Headers(init.headers);
+    const inbound = await requestHeaders().catch(() => null);
+    if (inbound?.get(REMOTE_INGRESS_HEADER) === "cloudflare") {
+      headers.set(REMOTE_INGRESS_HEADER, "cloudflare");
+    }
     if (!headers.has("content-type")) {
       headers.set("content-type", "application/json");
     }
@@ -133,6 +138,10 @@ async function proxyToServe(
         upstream.headers.get("content-type") ?? "application/json",
     });
     copySetCookies(upstream, responseHeaders);
+    const retryAfter = upstream.headers.get("retry-after");
+    if (retryAfter) {
+      responseHeaders.set("retry-after", retryAfter);
+    }
 
     const nullBody = NULL_BODY_STATUSES.has(upstream.status);
 

@@ -1,3 +1,4 @@
+import { REMOTE_INGRESS_HEADER } from "@chorus/contracts";
 import { Elysia, t } from "elysia";
 import { LoginRateLimiter } from "./brute-force";
 import {
@@ -126,6 +127,11 @@ export function createAuthRoutes(options: AuthRouteOptions) {
     .post(
       "/auth/login",
       async ({ body, request, set, server }) => {
+        if (request.headers.get(REMOTE_INGRESS_HEADER) === "cloudflare") {
+          set.status = 404;
+          set.headers["cache-control"] = "no-store";
+          return { code: "not_found" };
+        }
         const candidate = typeof body?.token === "string" ? body.token : "";
 
         const key = clientIp(server ?? null, request);

@@ -5,6 +5,7 @@ import {
   hostPublicKeySchema,
   sha256Schema,
 } from "../hosting/contracts";
+import { relayPairingManualCodeSchema } from "./pairing";
 
 export const relayHttpsOriginSchema = z
   .url()
@@ -45,6 +46,14 @@ export function validateRelayConnection(
   const connection = relayMachineConnectionSchema.parse(input);
   const issuer = `${config.accountOrigin}/api/auth`;
   const hostname = `h-${hostIdSchema.parse(hostId).replaceAll("-", "")}.${config.hostsDomain}`;
+  if ("provider" in connection) {
+    if (connection.hostId !== hostId || connection.hostname !== hostname) {
+      throw new Error(
+        "the connection does not belong to the configured Chorus relay"
+      );
+    }
+    return connection;
+  }
   if (
     connection.hostId !== hostId ||
     connection.hostname !== hostname ||
@@ -63,6 +72,7 @@ export function validateRelayConnection(
 export const relayEnrollmentRequestSchema = z.strictObject({
   hostId: hostIdSchema,
   label: z.string().trim().min(1).max(80),
+  originPort: z.number().int().min(1).max(65_535).optional().default(2080),
   publicKey: hostPublicKeySchema,
 });
 
@@ -78,7 +88,7 @@ export const relayEnrollmentPollSchema = z.strictObject({
   pollSecret: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
-export const relayMachineConnectionSchema = z.strictObject({
+const relayFrpMachineConnectionSchema = z.strictObject({
   audience: z.url(),
   clientId: z.string().min(1).max(256),
   clientSecret: z.string().min(1).max(4096),
@@ -89,10 +99,32 @@ export const relayMachineConnectionSchema = z.strictObject({
   tokenEndpoint: z.url(),
 });
 
+const relayCloudflareMachineConnectionSchema = z.strictObject({
+  hostId: hostIdSchema,
+  hostname: z.string().min(1).max(253),
+  provider: z.literal("cloudflare"),
+  tunnelId: z.uuid(),
+  tunnelToken: z.string().min(1).max(4096),
+});
+
+// Keep the original frp payload shape readable so already-paired hosts can
+// continue polling after the relay is upgraded. Cloudflare connections carry
+// an explicit provider tag because they have a different credential lifecycle.
+export const relayMachineConnectionSchema = z.union([
+  relayFrpMachineConnectionSchema,
+  relayCloudflareMachineConnectionSchema,
+]);
+
+export const relayEnrollmentApprovalSchema = z.object({
+  approved: z.literal(true),
+  status: z.enum(["approved", "provisioning"]).default("approved"),
+});
+
 export const relayEnrollmentPollResponseSchema = z.discriminatedUnion(
   "status",
   [
     z.strictObject({ status: z.literal("pending") }),
+    z.strictObject({ status: z.literal("failed") }),
     z.strictObject({
       status: z.literal("approved"),
       connection: relayMachineConnectionSchema,
@@ -101,9 +133,16 @@ export const relayEnrollmentPollResponseSchema = z.discriminatedUnion(
   ]
 );
 
-export type RelayEnrollmentRequest = z.infer<
+export type RelayEnrollmentRequest = z.input<
   typeof relayEnrollmentRequestSchema
 >;
+export const relayDirectoryStateSchema = z.enum([
+  "connected",
+  "offline",
+  "setting_up",
+  "paused",
+  "removing",
+]);
 export const relayHostListSchema = z.strictObject({
   hosts: z.array(
     z.strictObject({
@@ -114,13 +153,22 @@ export const relayHostListSchema = z.strictObject({
         .max(253),
       label: z.string().min(1).max(80),
       online: z.boolean(),
+      state: relayDirectoryStateSchema,
+      lastSeenAt: z.number().int().positive().nullable(),
     })
   ),
 });
 export const relayEnrollmentDescriptionSchema =
   relayEnrollmentRequestSchema.extend({
     enrollmentId: z.uuid(),
-    status: z.enum(["pending", "approved", "complete", "cancelled"]),
+    status: z.enum([
+      "pending",
+      "provisioning",
+      "approved",
+      "complete",
+      "cancelled",
+      "failed",
+    ]),
     expiresAt: z.number().int().positive(),
   });
 export type RelayMachineConnection = z.infer<
@@ -152,6 +200,20 @@ export const hostConnectorStatusSchema = z.strictObject({
 });
 export type HostConnectorStatus = z.infer<typeof hostConnectorStatusSchema>;
 
+export const hostPairingDisplaySchema = z.strictObject({
+  expiresAt: z.number().int().positive(),
+  manualCode: relayPairingManualCodeSchema,
+  qrUrl: z
+    .url()
+    .refine(
+      (value) => URL.canParse(value) && new URL(value).protocol === "https:"
+    ),
+});
+
+export const hostPairingStartSchema = z.strictObject({
+  replace: z.boolean().default(false),
+});
+
 export const hostRemoteStatusSchema = z.strictObject({
   availability: z.enum([
     "unconfigured",
@@ -167,12 +229,14 @@ export const hostRemoteStatusSchema = z.strictObject({
       "relay_unreachable",
       "relay_rejected",
       "enrollment_expired",
+      "host_revoked",
     ])
     .nullable(),
   publicOrigin: relayHttpsOriginSchema.nullable(),
   accountOrigin: relayHttpsOriginSchema.nullable(),
   enrolled: z.boolean(),
   challenge: hostEnrollmentPublicChallengeSchema.nullable(),
+  pairing: hostPairingDisplaySchema.nullable(),
 });
 export type HostRemoteStatus = z.infer<typeof hostRemoteStatusSchema>;
 

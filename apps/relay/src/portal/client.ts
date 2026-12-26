@@ -1,9 +1,12 @@
 import {
+  relayEnrollmentApprovalSchema,
   relayEnrollmentDescriptionSchema,
   relayHostListSchema,
   serializeHostPublicKey,
 } from "@chorus/contracts";
 import { z } from "zod";
+import { setupPairing } from "./pairing";
+import { button, element, json, message, PortalRequestError } from "./request";
 
 declare global {
   interface Window {
@@ -11,53 +14,34 @@ declare global {
   }
 }
 
-function element(id: string): HTMLElement {
-  const result = document.getElementById(id);
-  if (!result) {
-    throw new Error("Connection page is incomplete. Refresh to try again.");
-  }
-  return result;
-}
-
-function button(id: string): HTMLButtonElement {
-  const result = element(id);
-  if (!(result instanceof HTMLButtonElement)) {
-    throw new Error("Connection control is unavailable.");
-  }
-  return result;
-}
-
-function message(error: unknown): void {
-  element("status").textContent =
-    error instanceof Error
-      ? error.message
-      : "Could not complete this request. Try again.";
-}
-
-async function json<S extends z.ZodType>(
-  url: string,
-  schema: S,
-  options: RequestInit = {}
-): Promise<z.infer<S>> {
-  const response = await fetch(url, {
-    ...options,
-    cache: "no-store",
-    signal: AbortSignal.timeout(15_000),
-    headers: { "content-type": "application/json", ...options.headers },
-  });
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error("Sign in again to continue.");
-    }
-    if (response.status === 403) {
-      throw new Error("Sign out and sign in again before approving this host.");
-    }
-    throw new Error("Could not complete this request. Try again.");
-  }
-  return schema.parse(await response.json());
-}
-
 let captchaToken = "";
+let captchaLoaded = false;
+function showSignIn() {
+  element("sign-in").hidden = false;
+  if (!captchaLoaded) {
+    captchaLoaded = true;
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+    script.onerror = () =>
+      message(
+        new Error("Could not load the sign-in check. Refresh to try again.")
+      );
+    document.head.append(script);
+  }
+}
+
+async function signOut() {
+  await json("/api/auth/sign-out", z.object({ success: z.literal(true) }), {
+    method: "POST",
+    body: "{}",
+  });
+}
+
+const pairingSignIn = location.pathname === "/pair/sign-in";
+const pairing = document.getElementById("pair-form")
+  ? setupPairing(signOut)
+  : null;
+
 window.captchaReady = (token) => {
   captchaToken = token;
   button("github").disabled = false;
@@ -77,7 +61,11 @@ for (const provider of ["github", "google"]) {
           headers: { "x-captcha-response": captchaToken },
           body: JSON.stringify({
             provider,
-            callbackURL: location.origin + location.pathname,
+            callbackURL:
+              location.origin + (pairingSignIn ? "/pair" : location.pathname),
+            ...(pairingSignIn && {
+              errorCallbackURL: `${location.origin}/pair/sign-in`,
+            }),
           }),
         }
       );
@@ -95,20 +83,72 @@ for (const provider of ["github", "google"]) {
 
 button("logout").onclick = async () => {
   try {
-    await json("/api/auth/sign-out", z.object({ success: z.literal(true) }), {
-      method: "POST",
-      body: "{}",
-    });
+    await signOut();
     location.assign("/");
   } catch (error) {
     message(error);
   }
 };
 
+const ENROLLMENT_MESSAGES = {
+  provisioning:
+    "Approved. Chorus is setting up the tunnel. Keep the computer running.",
+  approved: "Approved. Return to Chorus on the computer to finish setup.",
+  complete: "Setup finished. Open Chorus when the computer shows Connected.",
+  cancelled:
+    "Setup cancelled. Start a new connection from Chorus on the computer.",
+  failed:
+    "Tunnel setup failed. Ask the relay operator to check Cloudflare before reconnecting.",
+};
+
+function showApproval(
+  endpoint: string,
+  status: keyof typeof ENROLLMENT_MESSAGES
+) {
+  element("enrollment").hidden = true;
+  const label = document.createElement("span");
+  label.textContent = ENROLLMENT_MESSAGES[status];
+  element("status").replaceChildren(label);
+  if (status !== "provisioning") {
+    return;
+  }
+
+  async function refresh() {
+    if (!label.isConnected) {
+      return;
+    }
+    if (document.hidden) {
+      window.setTimeout(refresh, 5000);
+      return;
+    }
+    try {
+      const info = await json(endpoint, relayEnrollmentDescriptionSchema);
+      if (label.isConnected && info.status !== "pending") {
+        showApproval(endpoint, info.status);
+      }
+    } catch (error) {
+      if (!label.isConnected) {
+        return;
+      }
+      if (error instanceof PortalRequestError && error.status === 409) {
+        label.textContent =
+          "Setup expired or the computer was removed. Start again from Chorus.";
+      } else {
+        message(error);
+      }
+    }
+  }
+  window.setTimeout(refresh, 5000);
+}
+
 async function showEnrollment(): Promise<void> {
   const id = z.uuid().parse(location.pathname.split("/")[2]);
   const endpoint = `/v1/enrollments/${encodeURIComponent(id)}`;
   const info = await json(endpoint, relayEnrollmentDescriptionSchema);
+  if (info.status !== "pending") {
+    showApproval(endpoint, info.status);
+    return;
+  }
   element("host-name").textContent = info.label;
   element("host-id").textContent = info.hostId;
   const keyBytes = new TextEncoder().encode(
@@ -121,19 +161,16 @@ async function showEnrollment(): Promise<void> {
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
   element("enrollment").hidden = false;
-  button("approve").disabled =
-    info.status !== "pending" || info.expiresAt <= Date.now();
+  button("approve").disabled = info.expiresAt <= Date.now();
   button("approve").onclick = async () => {
     button("approve").disabled = true;
     try {
-      await json(
+      const result = await json(
         `${endpoint}/approve`,
-        z.object({ approved: z.literal(true) }),
+        relayEnrollmentApprovalSchema,
         { method: "POST", body: "{}" }
       );
-      element("status").textContent =
-        "Connection approved. Return to Chorus on that machine to finish.";
-      element("enrollment").hidden = true;
+      showApproval(endpoint, result.status);
     } catch (error) {
       message(error);
       button("approve").disabled = false;
@@ -141,19 +178,49 @@ async function showEnrollment(): Promise<void> {
   };
 }
 
-async function showHosts(): Promise<void> {
-  const result = await json("/v1/hosts", relayHostListSchema);
-  element("hosts").hidden = false;
-  for (const host of result.hosts) {
+let directorySignature = "";
+let disconnecting = false;
+
+const DIRECTORY_LABELS = {
+  connected: "Connected",
+  offline: "Offline",
+  setting_up: "Setting up",
+  paused: "Internet access paused",
+  removing: "Removing access",
+};
+const LAST_SEEN = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+function renderHosts(
+  hosts: z.infer<typeof relayHostListSchema>["hosts"]
+): void {
+  const signature = JSON.stringify(hosts);
+  if (signature === directorySignature || disconnecting) {
+    return;
+  }
+  directorySignature = signature;
+  const list = element("host-list");
+  list.replaceChildren();
+  if (hosts.length === 0) {
+    const empty = document.createElement("p");
+    empty.textContent =
+      "Enable internet access in Chorus on a computer to add it here.";
+    list.append(empty);
+  }
+  for (const host of hosts) {
     const row = document.createElement("div");
     row.className = "host";
     const title = document.createElement("strong");
     title.textContent = host.label;
     row.append(title);
     const detail = document.createElement("p");
-    detail.textContent = host.online
-      ? "Connected"
-      : "Offline — keep this host on to connect";
+    detail.className = host.online ? "host-online" : "";
+    detail.textContent = DIRECTORY_LABELS[host.state];
+    if (host.state === "offline" && host.lastSeenAt) {
+      detail.textContent += ` · Last seen ${LAST_SEEN.format(host.lastSeenAt)}`;
+    }
     row.append(detail);
     if (host.online) {
       const link = document.createElement("a");
@@ -166,26 +233,69 @@ async function showHosts(): Promise<void> {
     revoke.className = "secondary";
     revoke.textContent = "Disconnect host";
     revoke.onclick = async () => {
-      if (!(await confirmDisconnect())) {
-        return;
-      }
-      revoke.disabled = true;
+      disconnecting = true;
       try {
+        if (!(await confirmDisconnect())) {
+          return;
+        }
+        revoke.disabled = true;
         await json(
           `/v1/hosts/${encodeURIComponent(host.hostId)}`,
           z.object({ revoked: z.literal(true) }),
           { method: "DELETE" }
         );
         row.remove();
+        directorySignature = "";
         element("status").textContent = "Host disconnected.";
       } catch (error) {
         message(error);
         revoke.disabled = false;
+      } finally {
+        disconnecting = false;
       }
     };
-    row.append(revoke);
-    element("host-list").append(row);
+    if (host.state !== "removing") {
+      row.append(revoke);
+    }
+    list.append(row);
   }
+}
+
+function startDirectory(): void {
+  const refreshButton = button("refresh-hosts");
+  const list = element("host-list");
+  let refreshedAt = 0;
+  element("hosts").hidden = false;
+
+  async function refresh(manual: boolean): Promise<void> {
+    if (
+      refreshButton.disabled ||
+      disconnecting ||
+      (!manual &&
+        (document.hidden ||
+          list.contains(document.activeElement) ||
+          Date.now() - refreshedAt < 20_000))
+    ) {
+      return;
+    }
+    refreshButton.disabled = true;
+    refreshedAt = Date.now();
+    try {
+      const result = await json("/v1/hosts", relayHostListSchema);
+      renderHosts(result.hosts);
+    } catch (error) {
+      if (manual || !directorySignature) {
+        message(error);
+      }
+    } finally {
+      refreshButton.disabled = false;
+    }
+  }
+
+  refreshButton.onclick = () => refresh(true);
+  document.addEventListener("visibilitychange", () => refresh(false));
+  window.setInterval(() => refresh(false), 20_000);
+  refresh(true).catch(message);
 }
 
 function confirmDisconnect(): Promise<boolean> {
@@ -206,11 +316,28 @@ async function load(): Promise<void> {
   try {
     const session = await json(
       "/api/auth/get-session",
-      z.object({ user: z.object({ emailVerified: z.boolean() }) }).nullable()
+      z
+        .object({
+          user: z.object({ emailVerified: z.boolean(), email: z.string() }),
+        })
+        .nullable()
     );
+    if (pairing) {
+      await pairing.start(
+        session?.user.emailVerified ? session.user.email : null
+      );
+      return;
+    }
+    if (pairingSignIn && session?.user.emailVerified) {
+      location.replace("/pair");
+      return;
+    }
     if (!session?.user.emailVerified) {
-      element("sign-in").hidden = false;
-      element("status").textContent = "Sign in to continue.";
+      showSignIn();
+      element("status").textContent =
+        pairingSignIn && new URLSearchParams(location.search).has("error")
+          ? "Sign-in did not finish. Choose a provider to continue pairing."
+          : "Sign in to continue.";
       return;
     }
     element("status").textContent =
@@ -218,7 +345,7 @@ async function load(): Promise<void> {
     if (location.pathname.startsWith("/enroll/")) {
       await showEnrollment();
     }
-    await showHosts();
+    startDirectory();
   } catch (error) {
     message(error);
   }

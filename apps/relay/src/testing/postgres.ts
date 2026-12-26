@@ -36,8 +36,14 @@ export async function createPostgresFixture(connectionString: string) {
     query_timeout: 6000,
     max: 8,
   };
-  const authPool = new Pool(options);
-  const registryPool = new Pool(options);
+  const pools: Pool[] = [];
+  function openPool(max = options.max) {
+    const pool = new Pool({ ...options, max });
+    pools.push(pool);
+    return pool;
+  }
+  const authPool = openPool();
+  const registryPool = openPool();
   const config = {
     ...testConfig(),
     databaseUrl: connectionString,
@@ -53,10 +59,7 @@ export async function createPostgresFixture(connectionString: string) {
   let schemaCreated = false;
 
   async function close() {
-    const results = await Promise.allSettled([
-      authPool.end(),
-      registryPool.end(),
-    ]);
+    const results = await Promise.allSettled(pools.map((pool) => pool.end()));
     try {
       if (schemaCreated) {
         await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
@@ -118,7 +121,16 @@ export async function createPostgresFixture(connectionString: string) {
     relay,
     enrollment: new RelayEnrollment(registry, relay, config),
     config,
+    managedConfig: {
+      ...config,
+      ingressProvider: "cloudflare" as const,
+      cloudflareAccountId: "a".repeat(32),
+      cloudflareApiToken: "test-only",
+      cloudflareZoneDomain: "example.net",
+      cloudflareZoneId: "b".repeat(32),
+    },
     publicKey,
+    openPool,
     owner,
     reserve,
     close,

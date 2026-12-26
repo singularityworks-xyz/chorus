@@ -1,73 +1,216 @@
+:root {
+  --background: #0a0a0a;
+  --foreground: #fafafa;
+  --muted: #a3a3a3;
+  --surface: #141414;
+  --border: #303030;
+  --radius: 0.375rem;
+  font-family: Geist, system-ui, sans-serif;
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
 }
+
 body {
   margin: 0;
-  font:
-    15px / 1.6 system-ui,
-    sans-serif;
-  color: #ececea;
-  background: #101112;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--foreground);
+  background: var(--background);
 }
+
+.portal-header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 clamp(16px, 4vw, 32px);
+  font-size: 12px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.wordmark {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--foreground);
+  text-decoration: none;
+}
+
+.portal-header span {
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+}
+
 main {
-  max-width: 700px;
-  padding: 28px;
-  margin: 8vh auto;
+  width: min(100% - 32px, 640px);
+  margin: clamp(32px, 8vh, 72px) auto 40px;
 }
-h1 {
-  font-size: 30px;
-  line-height: 1.2;
-  letter-spacing: -1px;
+
+.pairing main {
+  max-width: 400px;
 }
+
+h1,
+h2,
 p {
-  color: #aaa;
+  margin: 0;
 }
-section {
-  margin-top: 30px;
+
+h1 {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
 }
+
+h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+p {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.intro,
+.surface {
+  display: grid;
+  gap: 10px;
+}
+
+.surface,
+dialog {
+  padding: clamp(14px, 4vw, 20px);
+  margin-top: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+dialog {
+  width: min(100% - 32px, 400px);
+  margin: auto;
+  color: var(--foreground);
+}
+
+dialog p {
+  margin: 8px 0 16px;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 70%);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+main > .actions {
+  margin-top: 12px;
+}
+
 button,
 a.action {
-  display: inline-block;
-  padding: 12px 18px;
-  margin: 4px 8px 4px 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 12px;
   font: inherit;
-  color: #151515;
+  font-weight: 550;
+  color: #171717;
   text-decoration: none;
   cursor: pointer;
-  background: #eee;
-  border: 0;
-  border-radius: 6px;
+  background: var(--foreground);
+  border: 1px solid var(--foreground);
+  border-radius: var(--radius);
 }
+
 button.secondary {
-  color: #eee;
-  background: #27292b;
+  color: var(--foreground);
+  background: transparent;
+  border-color: var(--border);
 }
+
+button:hover:not(:disabled),
+a.action:hover {
+  opacity: 0.85;
+}
+
 button:disabled {
   cursor: wait;
   opacity: 0.5;
 }
+
 .host {
-  padding: 18px 0;
-  border-bottom: 1px solid #303235;
+  display: grid;
+  gap: 7px;
+  justify-items: start;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
 }
-.host p {
-  margin: 4px 0;
+
+.host-online {
+  color: #a7e8bc;
+}
+
+.host strong {
   overflow-wrap: anywhere;
 }
+
+#status:not(:empty) {
+  margin-top: 12px;
+}
+
+#pair-host {
+  font-weight: 550;
+  color: var(--foreground);
+}
+
+code {
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: var(--foreground);
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 2px solid #d4d4d4;
+  outline-offset: 3px;
+}
+
+#pair-code {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  font:
+    18px Geist Mono,
+    ui-monospace,
+    monospace;
+  color: inherit;
+  letter-spacing: 0.1em;
+  background: var(--background);
+  border: 1px solid #646464;
+  border-radius: var(--radius);
+}
+
+#pair-reset {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+}
+
 [hidden] {
   display: none !important;
-}
-#status {
-  min-height: 24px;
-}
-code {
-  color: #ddd;
-  overflow-wrap: anywhere;
-}
-a {
-  color: #d1e4ff;
-}
-:focus-visible {
-  outline: 2px solid #b4d1ff;
-  outline-offset: 4px;
 }

@@ -92,6 +92,23 @@ describe("authentication routes", () => {
     expect((await loginRequest()).status).toBe(401);
   });
 
+  test("Cloudflare ingress cannot use the legacy reusable-token login", async () => {
+    const response = await makeRoutes().handle(
+      new Request("http://localhost/auth/login", {
+        body: JSON.stringify({ token: INSTANCE_TOKEN }),
+        headers: {
+          "content-type": "application/json",
+          "x-chorus-remote-ingress": "cloudflare",
+        },
+        method: "POST",
+      })
+    );
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
   test("pairing code generation requires a valid session", async () => {
     const response = await makeRoutes().handle(
       new Request("http://localhost/auth/device-pairing", {

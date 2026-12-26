@@ -14,6 +14,9 @@ export function createTunnelConfig(
   connection: RelayMachineConnection,
   options: { caFile: string; httpsPort: number; acmePort: number }
 ): string {
+  if ("provider" in connection) {
+    throw new Error("Cloudflare connections do not use frp configuration");
+  }
   if (!options.caFile) {
     throw new Error("an explicit trusted CA file is required");
   }

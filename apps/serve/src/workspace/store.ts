@@ -399,12 +399,14 @@ export class WorkspaceStore {
     entriesWithPrefix(prefix: string): [string, string][];
     getMeta(key: string): string | null;
     setMeta(key: string, value: string): void;
+    transaction<T>(operation: () => T): T;
   } {
     return {
       deleteMeta: (key: string) => this.#db.deleteMeta(key),
       entriesWithPrefix: (prefix: string) => this.#db.entriesWithPrefix(prefix),
       getMeta: (key: string) => this.#db.getMeta(key),
       setMeta: (key: string, value: string) => this.#db.setMeta(key, value),
+      transaction: (operation) => this.#db.transaction(operation),
     };
   }
 

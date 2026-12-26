@@ -1,5 +1,7 @@
+import { REMOTE_INGRESS_HEADER } from "@chorus/contracts";
 import { status } from "elysia";
 import { deviceIdFromHeader } from "./device";
+import { DeviceBudget, remoteMutationClass } from "./device-budget";
 import { readSessionCookie, verifySessionCookie } from "./session";
 import type { SessionRegistry } from "./session-registry";
 import { consumeTicketIdentity, type TicketOptions } from "./ticket";
@@ -13,6 +15,8 @@ export interface AuthGuardOptions {
 
 const ALWAYS_OPEN = new Set(["/health"]);
 const LOCAL_SESSION_PATH = "/auth/local-session";
+const HOST_PAIRING_PATH = "/auth/pairing";
+const HOST_PAIRING_REDEEM_PATH = "/auth/pairing/redeem";
 
 const DEFAULT_WS_PATH = "/ws";
 
@@ -50,6 +54,12 @@ export function isPathAllowedUnauthenticated(
     return true;
   }
   if (pathname === LOCAL_SESSION_PATH && method.toUpperCase() === "POST") {
+    return true;
+  }
+  if (
+    (pathname === HOST_PAIRING_PATH && method.toUpperCase() === "GET") ||
+    (pathname === HOST_PAIRING_REDEEM_PATH && method.toUpperCase() === "POST")
+  ) {
     return true;
   }
   return isStaticAsset(pathname);
@@ -194,6 +204,8 @@ export function authGuardHandler(options: {
 }) {
   const isStaticAsset = options.isStaticAsset ?? (() => false);
   const wsPath = options.wsPath ?? DEFAULT_WS_PATH;
+  const normal = new DeviceBudget(20, 500);
+  const priority = new DeviceBudget(5, 3000);
 
   return async ({ request }: { request: Request }) => {
     const { pathname } = new URL(request.url);
@@ -220,6 +232,26 @@ export function authGuardHandler(options: {
         code: "unauthorized",
         message: "authentication required",
       });
+    }
+
+    if (
+      result.deviceId &&
+      request.headers.get(REMOTE_INGRESS_HEADER) === "cloudflare"
+    ) {
+      const kind = remoteMutationClass(request.method, pathname);
+      const budget = kind === "priority" ? priority : normal;
+      const retryAfter = kind
+        ? budget.retryAfter(result.deviceId, Date.now())
+        : 0;
+      if (retryAfter > 0) {
+        return Response.json(
+          {
+            code: "rate_limited",
+            message: "Too many actions. Try again shortly.",
+          },
+          { headers: { "retry-after": String(retryAfter) }, status: 429 }
+        );
+      }
     }
 
     return {};

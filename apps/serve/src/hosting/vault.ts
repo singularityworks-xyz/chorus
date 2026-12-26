@@ -1,13 +1,23 @@
 import { Database } from "bun:sqlite";
-import { createPublicKey, randomBytes } from "node:crypto";
+import {
+  createPrivateKey,
+  createPublicKey,
+  randomBytes,
+  sign,
+} from "node:crypto";
 import { chmod, lstat, open, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  createRelayPairingManualCode,
   type HostIdentity,
   hostIdentitySchema,
   type RelayMachineConnection,
   relayEnrollmentChallengeSchema,
+  relayHostProofMessage,
+  relayHostProofRequestSchema,
   relayMachineConnectionSchema,
+  relayPairingManualCodeSchema,
+  relayPairingSecretSchema,
 } from "@chorus/contracts";
 import { SecretEnvelope } from "@chorus/security";
 import { z } from "zod";
@@ -18,6 +28,13 @@ import { generateHostKey, publicKeyHash } from "./signatures";
 const HEX_KEY = /^[a-f0-9]{64}$/;
 const identityKeySchema = hostIdentitySchema.extend({
   privateKey: z.string().min(1),
+});
+const pairingIntentSchema = z.strictObject({
+  confirmed: z.boolean().default(false),
+  expiresAt: z.number().int().positive(),
+  intentId: z.uuid(),
+  manualCode: relayPairingManualCodeSchema,
+  qrSecret: relayPairingSecretSchema,
 });
 
 async function readWrappingKey(root: string): Promise<string> {
@@ -107,6 +124,25 @@ export class HostVault {
       .immediate();
   }
 
+  signRelayProof(method: string, path: string, payload: unknown) {
+    const identity = this.#identity();
+    const unsigned = {
+      hostId: identity.hostId,
+      nonce: randomBytes(16).toString("hex"),
+      payload: JSON.stringify(payload),
+      timestamp: Date.now(),
+    };
+    const signature = sign(
+      "sha256",
+      Buffer.from(relayHostProofMessage(unsigned, method, path)),
+      {
+        dsaEncoding: "ieee-p1363",
+        key: createPrivateKey(identity.privateKey),
+      }
+    ).toString("base64url");
+    return relayHostProofRequestSchema.parse({ ...unsigned, signature });
+  }
+
   journal(): HostJournal {
     const keys = this.#identity();
     return new HostJournal(this.#root, this.identity(), keys.privateKey);
@@ -157,6 +193,34 @@ export class HostVault {
 
   clearEnrollment(): void {
     this.#db.query("DELETE FROM sealed WHERE id='relay-enrollment'").run();
+  }
+
+  pairingIntent(): z.infer<typeof pairingIntentSchema> | null {
+    const value = this.#read("relay-pairing-intent");
+    return value ? pairingIntentSchema.parse(JSON.parse(value)) : null;
+  }
+
+  createPairingIntent(now = Date.now()): z.infer<typeof pairingIntentSchema> {
+    const value = pairingIntentSchema.parse({
+      confirmed: false,
+      expiresAt: now + 300_000,
+      intentId: crypto.randomUUID(),
+      manualCode: createRelayPairingManualCode(),
+      qrSecret: randomBytes(32).toString("base64url"),
+    });
+    this.#save("relay-pairing-intent", JSON.stringify(value));
+    return value;
+  }
+
+  savePairingIntent(input: z.infer<typeof pairingIntentSchema>): void {
+    this.#save(
+      "relay-pairing-intent",
+      JSON.stringify(pairingIntentSchema.parse(input))
+    );
+  }
+
+  clearPairingIntent(): void {
+    this.#db.query("DELETE FROM sealed WHERE id='relay-pairing-intent'").run();
   }
 
   #identity() {
