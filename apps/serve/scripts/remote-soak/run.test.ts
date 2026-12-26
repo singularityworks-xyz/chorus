@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { compareLocalDelivery } from "./control";
 import { assessSoak, Latencies } from "./metrics";
 import { runSoak } from "./run";
 
@@ -50,4 +51,12 @@ test("isolated workspaces replay a missed move and converge on both clients", as
   expect(report.dropped).toBe(0);
   expect(report.replay.samples).toBe(2);
   expect(report.delivery.samples).toBeGreaterThanOrEqual(200);
+}, 15_000);
+
+test("local mirror receives every edit before and after adding two managed clients", async () => {
+  const [loaded, baseline] = await compareLocalDelivery(2, 1);
+  expect(loaded.local.samples).toBe(50);
+  expect(loaded.remote.samples).toBe(100);
+  expect(baseline.local.samples).toBe(50);
+  expect(baseline.remote.samples).toBe(0);
 }, 15_000);

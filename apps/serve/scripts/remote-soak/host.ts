@@ -9,7 +9,8 @@ import type { Latencies } from "./metrics";
 export async function startHost(
   directory: string,
   delivery: Latencies,
-  replay: Latencies
+  replay: Latencies,
+  control?: { localDelivery: Latencies; remoteClients: 0 | 2 }
 ) {
   const store = new WorkspaceStore(directory);
   const token = crypto.randomUUID();
@@ -56,7 +57,10 @@ export async function startHost(
     store.onCommit((commit) => hub.publish(commit));
     app.listen({ hostname: "127.0.0.1", port: 0 });
     const url = `ws://127.0.0.1:${app.server?.port}/ws`;
-    for (let i = 0; i < 2; i++) {
+    const remoteClients = control?.remoteClients ?? 2;
+    const connections = control ? remoteClients + 1 : remoteClients;
+    for (let i = 0; i < connections; i++) {
+      const local = control !== undefined && i === 0;
       const session = await issueSessionCookie({
         registry: sessionRegistry,
         token,
@@ -66,7 +70,8 @@ export async function startHost(
           url,
           workspaceId: store.workspaceId,
           cookie: session.cookie,
-          delivery,
+          local,
+          delivery: local ? control.localDelivery : delivery,
           replay,
         })
       );

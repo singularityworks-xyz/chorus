@@ -6,12 +6,13 @@ import {
   serverMessageSchema,
   type WorkspaceBoard,
 } from "@chorus/contracts";
-import { SECURE_SESSION_COOKIE } from "../../src/auth/session";
+import { SECURE_SESSION_COOKIE, SESSION_COOKIE } from "../../src/auth/session";
 import type { Latencies } from "./metrics";
 
 interface MirrorOptions {
   cookie: string;
   delivery: Latencies;
+  local: boolean;
   replay: Latencies;
   url: string;
   workspaceId: string;
@@ -28,15 +29,15 @@ export class Mirror {
   }
 
   async connect() {
-    const { url, workspaceId, cookie, replay } = this.#options;
+    const { url, workspaceId, cookie, replay, local } = this.#options;
     const started = performance.now();
     const resume = this.#seq > 0;
     let head: number | undefined;
     let caughtUp = false;
     const socket = new WebSocket(url, {
       headers: {
-        cookie: `${SECURE_SESSION_COOKIE}=${cookie}`,
-        [REMOTE_INGRESS_HEADER]: "cloudflare",
+        cookie: `${local ? SESSION_COOKIE : SECURE_SESSION_COOKIE}=${cookie}`,
+        ...(!local && { [REMOTE_INGRESS_HEADER]: "cloudflare" }),
       },
     });
     this.#socket = socket;
