@@ -30,7 +30,6 @@ const rootDir = new URL("../../", import.meta.url);
 const rootPath = fileURLToPath(rootDir);
 const isDryRun = Bun.argv.includes("--dry-run");
 const temporaryChangesetPath = ".changeset/chorus-auto-version.md";
-const statePath = new URL(".git/chorus-autobump-state.json", rootDir);
 const workspaceManifestGlobs = [
   new Glob("apps/*/package.json"),
   new Glob("packages/*/package.json"),
@@ -147,7 +146,7 @@ function getHeadRootVersion() {
   return getHeadVersion("package.json");
 }
 
-async function readState() {
+async function readState(statePath: string) {
   const stateFile = Bun.file(statePath);
 
   if (!(await stateFile.exists())) {
@@ -161,7 +160,7 @@ async function readState() {
   }
 }
 
-async function writeState(state: VersionState) {
+async function writeState(statePath: string, state: VersionState) {
   await Bun.write(statePath, toStateString(state));
 }
 
@@ -268,7 +267,13 @@ async function main() {
       return "NO_HEAD";
     }
   })();
-  const state = await readState();
+  const statePath = runGit([
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-path",
+    "chorus-autobump-state.json",
+  ]);
+  const state = await readState(statePath);
   const rootNeedsBump =
     typeof rootManifest.version === "string" &&
     shouldBumpRootVersion({
@@ -339,7 +344,7 @@ async function main() {
     rootManifest.version = nextVersion(rootManifest.version);
     await writeJson("package.json", rootManifest);
     runGit(["add", "package.json"]);
-    await writeState({
+    await writeState(statePath, {
       head: headRef,
       rootVersion: rootManifest.version,
     });
