@@ -27,11 +27,14 @@ function createHistoryId(board: Pick<WorkspaceBoard, "repo">): string {
   return board.repo.projectId ?? board.repo.worktree ?? board.repo.directory;
 }
 
-function createHistoryEntry(board: WorkspaceBoard): WorkspaceHistoryEntry {
+function createHistoryEntry(
+  board: WorkspaceBoard,
+  lastOpenedAt: number
+): WorkspaceHistoryEntry {
   return {
     id: createHistoryId(board),
     title: board.title,
-    lastOpenedAt: Date.now(),
+    lastOpenedAt,
     repo: board.repo,
   };
 }
@@ -67,14 +70,18 @@ function canonical<T>(value: T): T {
 
 function withHistory(
   snapshot: WorkspaceSnapshot,
-  boards: WorkspaceBoard[]
+  boards: WorkspaceBoard[],
+  timestamp: number
 ): WorkspaceSnapshot {
   const historyById = new Map(
     snapshot.previousWorkspaces.map((entry) => [entry.id, entry])
   );
 
   for (const board of boards) {
-    historyById.set(createHistoryId(board), createHistoryEntry(board));
+    historyById.set(
+      createHistoryId(board),
+      createHistoryEntry(board, timestamp)
+    );
   }
 
   return {
@@ -119,7 +126,7 @@ export function projectWorkspaceEvent(
           ? applyEventToBoard(board, event)
           : board
       );
-      return withHistory(snapshot, boards);
+      return withHistory(snapshot, boards, event.ts);
     }
 
     case "preference.recent_model_added": {
@@ -150,7 +157,7 @@ export function projectWorkspaceEvent(
       );
 
       return boards.some((board, index) => board !== snapshot.boards[index])
-        ? withHistory(snapshot, boards)
+        ? withHistory(snapshot, boards, event.ts)
         : snapshot;
     }
   }

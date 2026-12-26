@@ -12,7 +12,10 @@ import { createLogger } from "@chorus/logger";
 import type { NormalizedAgentEvent } from "@chorus/oc-adapter";
 import { z } from "zod";
 import { RepositoryRegistry } from "../projects/repository-registry";
-import { WORKSPACE_ID_KEY } from "./database/connection";
+import {
+  WORKSPACE_ID_KEY,
+  WORKSPACE_REVISION_KEY,
+} from "./database/connection";
 import type {
   MetaChange,
   PushSubscriptionRow,
@@ -537,7 +540,10 @@ export class WorkspaceStore {
         type: event.type,
       })),
       mutationKey,
-      metaChanges,
+      [
+        ...metaChanges,
+        { key: WORKSPACE_REVISION_KEY, value: String(candidate.revision) },
+      ],
       agentReceipt
     );
 
