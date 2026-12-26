@@ -44,6 +44,7 @@ const FIXTURE_CHANGE_PATH = "result.txt";
 const FIXTURE_CHANGE_CONTENT = "Scripted fixture change\n";
 const activityAction = z.enum([
   "enable",
+  "question",
   "tool",
   "delta",
   "response",
@@ -66,6 +67,8 @@ export function startScriptedEngine({
   let eventNumber = 0;
   let activeReasoningCursor = 0;
   let activityDemo = false;
+  let activityBuilds = 0;
+  let activityApprovals = 0;
   let activitySession: FixtureSession | undefined;
   const safeQuestionReplyDelayMs = Number.isFinite(questionReplyDelayMs)
     ? Math.min(10_000, Math.max(0, Math.floor(questionReplyDelayMs)))
@@ -254,7 +257,12 @@ export function startScriptedEngine({
       return new Response(null, { status: 409 });
     }
     const sessionID = entry.session.id;
-    if (action === "delta") {
+    if (action === "question") {
+      if (!entry.approved) {
+        return new Response(null, { status: 409 });
+      }
+      askQuestion(sessionID);
+    } else if (action === "delta") {
       appendReasoningDelta(
         sessionID,
         "\n\nLive reasoning update received." +
@@ -346,6 +354,12 @@ export function startScriptedEngine({
   }
 
   async function activityRequest(request: Request) {
+    if (request.method === "GET") {
+      return Response.json({
+        builds: activityBuilds,
+        approvals: activityApprovals,
+      });
+    }
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
@@ -355,6 +369,8 @@ export function startScriptedEngine({
     }
     if (action.data === "enable") {
       activityDemo = true;
+      activityBuilds = 0;
+      activityApprovals = 0;
       activitySession = undefined;
       return Response.json(true);
     }
@@ -407,6 +423,9 @@ export function startScriptedEngine({
   }
 
   function begin(entry: FixtureSession) {
+    if (entry === activitySession) {
+      activityBuilds += 1;
+    }
     startTurn(entry, "build");
     const sessionID = entry.session.id;
     writeFileSync(
@@ -543,6 +562,9 @@ export function startScriptedEngine({
     const body = replySchema.parse(await request.json());
     entry.approved = body.reply !== "reject";
     if (entry.approved) {
+      if (entry === activitySession) {
+        activityApprovals += 1;
+      }
       entry.reasoning += " Permission restored and work resumed.";
       emit(directory, {
         id: eventId(),
