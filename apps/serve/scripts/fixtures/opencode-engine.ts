@@ -14,6 +14,7 @@ interface FixtureSession {
   approved: boolean;
   busy: boolean;
   canStreamReasoning: boolean;
+  completedAt?: number;
   currentAgent: "build" | "plan";
   currentMessageId: string;
   currentReasoningPartId: string;
@@ -97,6 +98,11 @@ export function startScriptedEngine({
         status: { type: busy ? "busy" : "idle" },
       },
     });
+  }
+
+  function completeTurn(entry: FixtureSession) {
+    entry.completedAt = Date.now();
+    status(entry, false);
   }
 
   function part(entry: FixtureSession) {
@@ -246,7 +252,7 @@ export function startScriptedEngine({
         time: timestamp,
       },
     });
-    status(child, false);
+    completeTurn(child);
   }
 
   function advanceActivity(
@@ -303,7 +309,7 @@ export function startScriptedEngine({
         properties: { sessionID, part: part(entry), time: Date.now() },
       });
       entry.canStreamReasoning = false;
-      status(entry, false);
+      completeTurn(entry);
     }
     return Response.json(true);
   }
@@ -314,6 +320,7 @@ export function startScriptedEngine({
       clearTimeout(pendingPlanTimer);
       pendingPlanTimers.delete(entry.session.id);
     }
+    entry.completedAt = undefined;
     entry.turnNumber += 1;
     entry.currentMessageId = `message-${entry.session.id}-${entry.turnNumber}`;
     entry.currentReasoningPartId = `reasoning-${entry.session.id}-${entry.turnNumber}`;
@@ -417,7 +424,7 @@ export function startScriptedEngine({
         return;
       }
       entry.canStreamReasoning = false;
-      status(entry, false);
+      completeTurn(entry);
     }, 900);
     pendingPlanTimers.set(entry.session.id, timer);
   }
@@ -618,7 +625,7 @@ export function startScriptedEngine({
       });
       setTimeout(() => {
         if (entry.pendingQuestions.size === 0) {
-          status(entry, false);
+          completeTurn(entry);
         }
       }, 100);
       return Response.json(true);
@@ -669,7 +676,11 @@ export function startScriptedEngine({
           id: entry.currentMessageId,
           sessionID: entry.session.id,
           role: "assistant",
-          time: { created: entry.session.time.created },
+          time: {
+            created: entry.session.time.created,
+            completed: entry.completedAt,
+          },
+          finish: entry.completedAt === undefined ? undefined : "stop",
           parentID: userInfo.id,
           modelID: "scripted",
           providerID: "fixture",
@@ -953,7 +964,7 @@ export function startScriptedEngine({
         throw new Error("scripted session needs approval");
       }
       entry.text = `${sessionID}\n`;
-      status(entry, false);
+      completeTurn(entry);
     },
     async stop() {
       for (const timer of keepAliveTimers) {
