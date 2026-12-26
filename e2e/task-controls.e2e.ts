@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { advance, expectOneExecution, startPlan } from "./activity-fixture";
-import { test } from "./workspace-fixture";
+import { restartWorkspace, test } from "./workspace-fixture";
 
 function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
@@ -132,5 +132,21 @@ test("blocks stale review actions until the board reconciles a lost approval res
   await advance("complete");
   await expect(button(page, "Retry")).toBeEnabled();
   expect(approvals).toBe(1);
+  await expectOneExecution();
+});
+
+test("retains an unanswered permission across a Serve restart", async ({
+  page,
+  isMobile,
+}) => {
+  await startPlan(page, isMobile);
+  await requestPermission(page);
+  await restartWorkspace(page);
+  await expect(button(page, "Approve")).toBeEnabled();
+  await expect(button(page, "Reject")).toBeEnabled();
+  await button(page, "Approve").click();
+  await expect(button(page, "Stop")).toBeEnabled();
+  await advance("complete");
+  await expect(button(page, "Retry")).toBeEnabled();
   await expectOneExecution();
 });

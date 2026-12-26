@@ -1,8 +1,13 @@
 import { expect, type Page } from "@playwright/test";
+import {
+  type WorkspaceMutation,
+  workspaceMutationSchema,
+} from "../packages/contracts/src/workspace/base/mutations";
 import { E2E_REPO_DIR, OPENCODE_PORT } from "./serve-env";
 import { waitForSyncLive } from "./sync-state";
 import { signIn } from "./workspace-fixture";
 
+export const activityBoard = "Board activity walkthrough";
 const activityURL = `http://127.0.0.1:${OPENCODE_PORT}/fixture/activity`;
 
 export async function expectOneExecution() {
@@ -24,48 +29,49 @@ export async function advance(
   );
 }
 
-async function createBoard(page: Page, boardTitle: string) {
-  const origin = new URL(page.url()).origin;
-  for (const mutation of [
-    {
-      type: "preference.default_model.set",
-      payload: { model: { providerID: "fixture", modelID: "scripted" } },
-    },
-    {
-      type: "board.create",
-      payload: {
-        seed: {
-          repo: {
-            directory: E2E_REPO_DIR,
-            sandboxes: [],
-            worktree: E2E_REPO_DIR,
-          },
-          title: boardTitle,
-        },
-      },
-    },
-  ]) {
-    const response = await page.request.post("/api/workspace", {
-      headers: { origin },
-      data: {
-        baseRevision: null,
-        clientId: "playwright-activity",
-        mutationId: crypto.randomUUID(),
-        ...mutation,
-      },
-    });
-    expect(response.ok()).toBe(true);
-  }
+async function mutateWorkspace(
+  page: Page,
+  mutation: Pick<WorkspaceMutation, "type" | "payload">
+) {
+  const response = await page.request.post("/api/workspace", {
+    headers: { origin: new URL(page.url()).origin },
+    data: workspaceMutationSchema.parse({
+      baseRevision: null,
+      clientId: "playwright-activity",
+      mutationId: crypto.randomUUID(),
+      ...mutation,
+    }),
+  });
+  expect(response.ok()).toBe(true);
 }
 
-async function selectBoard(page: Page, boardTitle: string, mobile: boolean) {
+export function createBoard(page: Page, title: string) {
+  return mutateWorkspace(page, {
+    type: "board.create",
+    payload: {
+      seed: {
+        repo: {
+          directory: E2E_REPO_DIR,
+          sandboxes: [],
+          worktree: E2E_REPO_DIR,
+        },
+        title,
+      },
+    },
+  });
+}
+
+export async function selectBoard(
+  page: Page,
+  boardTitle: string,
+  mobile: boolean
+) {
   if (mobile) {
     const chip = page.locator(`button[data-board-title="${boardTitle}"]`);
     if (await chip.count()) {
       await chip.click();
     }
     await expect(page.getByRole("heading", { name: boardTitle })).toBeVisible();
-    await page.getByRole("button", { name: "Create Task" }).tap();
   } else {
     await page.getByRole("combobox").click();
     await page.getByRole("option", { name: boardTitle }).click();
@@ -74,12 +80,18 @@ async function selectBoard(page: Page, boardTitle: string, mobile: boolean) {
 }
 
 export async function startPlan(page: Page, mobile: boolean) {
-  const boardTitle = "Board activity walkthrough";
   await advance("enable");
   await signIn(page);
   await waitForSyncLive(page);
-  await createBoard(page, boardTitle);
-  await selectBoard(page, boardTitle, mobile);
+  await mutateWorkspace(page, {
+    type: "preference.default_model.set",
+    payload: { model: { providerID: "fixture", modelID: "scripted" } },
+  });
+  await createBoard(page, activityBoard);
+  await selectBoard(page, activityBoard, mobile);
+  if (mobile) {
+    await page.getByRole("button", { name: "Create Task" }).tap();
+  }
   await page.getByRole("button", { name: "Auto review mode" }).click();
   await expect(
     page.getByRole("button", { name: "Manual review mode" })
