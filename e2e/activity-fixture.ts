@@ -10,10 +10,21 @@ import { signIn } from "./workspace-fixture";
 export const activityBoard = "Board activity walkthrough";
 const activityURL = `http://127.0.0.1:${OPENCODE_PORT}/fixture/activity`;
 
-export async function expectOneExecution() {
+export async function expectOneExecution(
+  instructions: { sessionID: string; text: string }[] = []
+) {
   const response = await fetch(activityURL);
   expect(response.ok).toBe(true);
-  expect(await response.json()).toEqual({ builds: 1, approvals: 1 });
+  expect(await response.json()).toEqual({
+    builds: 1,
+    approvals: 1,
+    instructions: instructions.map(({ sessionID, text }) => ({
+      sessionID,
+      agent: "build",
+      model: { providerID: "fixture", modelID: "scripted" },
+      parts: [{ type: "text", text }],
+    })),
+  });
 }
 
 export async function advance(

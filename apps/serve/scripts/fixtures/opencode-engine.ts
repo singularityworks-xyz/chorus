@@ -1,6 +1,6 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PendingQuestion } from "@chorus/contracts";
+import { modelSelectionSchema, type PendingQuestion } from "@chorus/contracts";
 import type {
   Event,
   Message,
@@ -32,6 +32,13 @@ const PERMISSION_ROUTE = /^\/permission\/permission-(session-\d+)\/reply$/;
 const QUESTION_ROUTE = /^\/question\/([^/]+)\/(reply|reject)$/;
 const createSchema = z.object({ title: z.string().optional() });
 const promptSchema = z.object({ agent: z.string().optional() });
+const instructionSchema = z.object({
+  agent: z.string(),
+  model: modelSelectionSchema,
+  parts: z.tuple([
+    z.object({ type: z.literal("text"), text: z.string().min(1) }),
+  ]),
+});
 const replySchema = z.object({ reply: z.enum(["once", "always", "reject"]) });
 const questionReplySchema = z.object({
   answers: z.array(z.array(z.string())),
@@ -69,6 +76,9 @@ export function startScriptedEngine({
   let activityDemo = false;
   let activityBuilds = 0;
   let activityApprovals = 0;
+  const activityInstructions: (z.infer<typeof instructionSchema> & {
+    sessionID: string;
+  })[] = [];
   let activitySession: FixtureSession | undefined;
   const safeQuestionReplyDelayMs = Number.isFinite(questionReplyDelayMs)
     ? Math.min(10_000, Math.max(0, Math.floor(questionReplyDelayMs)))
@@ -358,6 +368,7 @@ export function startScriptedEngine({
       return Response.json({
         builds: activityBuilds,
         approvals: activityApprovals,
+        instructions: activityInstructions,
       });
     }
     if (request.method !== "POST") {
@@ -371,6 +382,7 @@ export function startScriptedEngine({
       activityDemo = true;
       activityBuilds = 0;
       activityApprovals = 0;
+      activityInstructions.length = 0;
       activitySession = undefined;
       return Response.json(true);
     }
@@ -641,7 +653,16 @@ export function startScriptedEngine({
       case undefined:
         return Response.json(entry.session);
       case "prompt_async": {
-        const body = promptSchema.parse(await request.json());
+        const input: unknown = await request.json();
+        if (entry === activitySession && entry.busy && entry.approved) {
+          activityInstructions.push({
+            sessionID: entry.session.id,
+            ...instructionSchema.parse(input),
+          });
+          appendDelta(entry.session.id, " Received corrective instructions.");
+          return new Response(null, { status: 204 });
+        }
+        const body = promptSchema.parse(input);
         if (body.agent === "plan") {
           beginPlan(entry);
         } else {
