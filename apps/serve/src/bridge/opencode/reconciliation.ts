@@ -12,6 +12,7 @@ const RETRY_MAX_MS = 5000;
 interface ReconciliationOptions {
   activeSessionIds(directory: string): string[];
   adapterFor(directory: string): Promise<OpenCodeAdapter>;
+  expectsBuild?(sessionID: string): boolean;
   markReconciled(directory: string): void;
   onExhausted(directory: string): void;
   publish(directory: string, event: NormalizedAgentEvent): Promise<void>;
@@ -182,7 +183,21 @@ export class EventStreamReconciler {
                 directory,
                 limit: 200,
               });
-              return adapter.normalizeRecovery(sessionID, messages);
+              const history = adapter.normalizeRecovery(sessionID, messages);
+              // The engine can acknowledge a build before it persists the new turn.
+              // A finished plan cannot confirm that its implementation ran.
+              if (
+                history.promptAgent === "plan" &&
+                this.#options.expectsBuild?.(sessionID)
+              ) {
+                if ((this.#attempts.get(directory) ?? 0) < MAX_RETRIES) {
+                  throw new Error(
+                    "Waiting for the approved implementation turn"
+                  );
+                }
+                return { sessionID, events: [], completed: false };
+              }
+              return history;
             } catch (error) {
               logger.warn("session-history-reconciliation-failed", {
                 directory,

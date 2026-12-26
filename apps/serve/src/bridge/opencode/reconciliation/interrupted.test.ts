@@ -16,14 +16,14 @@ import { OpenCodeBridge } from "../bridge";
 const sessionID = "sess-1";
 const directory = "/tmp/repo";
 
-function user(id: string): SessionMessageWithParts {
+function user(id: string, agent = "build"): SessionMessageWithParts {
   return {
     info: {
       id,
       sessionID,
       role: "user",
       time: { created: 10 },
-      agent: "build",
+      agent,
       model: { providerID: "fixture", modelID: "fixture" },
     },
     parts: [],
@@ -80,7 +80,8 @@ function assistant(
 async function recover(
   messages: SessionMessageWithParts[],
   status?: SessionStatus,
-  pending?: "permission" | "question"
+  pending?: "permission" | "question",
+  previousPlan = false
 ) {
   const store = createStore();
   await store.load();
@@ -90,7 +91,15 @@ async function recover(
     options?.onStatus?.("connected");
     return Promise.resolve({ stop: () => undefined });
   };
-  adapter.sessions.messages = async () => messages;
+  let reads = 0;
+  adapter.sessions.messages = () => {
+    reads += 1;
+    return Promise.resolve(
+      previousPlan && reads === 1
+        ? [user("plan", "plan"), assistant("plan", true)]
+        : messages
+    );
+  };
   const statuses: Record<string, SessionStatus> = {};
   if (status) {
     statuses[sessionID] = status;
@@ -130,7 +139,10 @@ async function recover(
   );
   const watchdog = new SessionWatchdog(bridge, { onTimeout: () => undefined });
   try {
-    bridge.setRecoverySessionProvider(() => [sessionID]);
+    bridge.setRecoverySessionProvider(
+      () => [sessionID],
+      () => previousPlan
+    );
     subscribeToAgentEvents({
       bridge,
       logger: createLogger({ env: "development" }),
@@ -140,6 +152,7 @@ async function recover(
     await bridge.subscribeDirectory(directory);
     await done.promise;
     return {
+      reads,
       board: store.getBoard(boardId),
       active: bridge.getStatus().activeSessions,
       watching: watchdog.getStatus().activeSessions,
@@ -214,4 +227,26 @@ test("an unfinished prompt cannot inherit an older assistant response", async ()
   expect(
     board?.columns.done[0]?.run?.steps.some((step) => step.content === "Answer")
   ).toBe(false);
+});
+
+test("reconnecting during approval cannot finish the build with the old plan", async () => {
+  const { board, reads } = await recover(
+    [user("build"), assistant("build", false)],
+    undefined,
+    undefined,
+    true
+  );
+  expect(board?.columns.done[0]?.outcome).toBe("failed");
+  expect(reads).toBe(2);
+});
+
+test("a completed implementation still recovers after the plan becomes stale", async () => {
+  const { board, reads } = await recover(
+    [user("build"), assistant("build", true)],
+    undefined,
+    undefined,
+    true
+  );
+  expect(board?.columns.done[0]?.outcome).toBe("succeeded");
+  expect(reads).toBe(2);
 });
