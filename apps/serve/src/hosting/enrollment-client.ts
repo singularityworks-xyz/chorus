@@ -110,6 +110,10 @@ export class HostEnrollmentClient {
         }
       )
     );
+    if (result.status === "failed") {
+      this.#vault.clearEnrollment();
+      throw new RemoteConnectionError("relay_rejected");
+    }
     if (result.status === "pending") {
       return "pending";
     }

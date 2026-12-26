@@ -93,6 +93,7 @@ ALTER TABLE relay_hosts DROP CONSTRAINT IF EXISTS relay_hosts_ingress_provider_c
 ALTER TABLE relay_hosts ADD CONSTRAINT relay_hosts_ingress_provider_check CHECK(ingress_provider IN ('frp','cloudflare'));
 ALTER TABLE relay_enrollments ADD COLUMN IF NOT EXISTS origin_port INTEGER NOT NULL DEFAULT 2080;
 ALTER TABLE relay_enrollments ADD COLUMN IF NOT EXISTS provisioning_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE relay_enrollments ADD COLUMN IF NOT EXISTS provisioning_failed BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE relay_enrollments ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now();
 ALTER TABLE relay_enrollments DROP CONSTRAINT IF EXISTS relay_enrollments_origin_port_check;
 ALTER TABLE relay_enrollments ADD CONSTRAINT relay_enrollments_origin_port_check CHECK(origin_port BETWEEN 1 AND 65535);
@@ -308,7 +309,7 @@ export class RelayRegistry {
       );
       if (removed.rowCount === 1) {
         await client.query(
-          "DELETE FROM relay_enrollments WHERE host_id=$1 AND status='cancelled'",
+          "DELETE FROM relay_enrollments WHERE host_id=$1 AND status='cancelled' AND NOT provisioning_failed",
           [hostId]
         );
       }

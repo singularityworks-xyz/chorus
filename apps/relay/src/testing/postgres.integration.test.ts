@@ -337,9 +337,10 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
       pollSecret: request.pollSecret,
     };
 
-    await expect(
-      first.approve(request.enrollmentId, account.id, account.headers)
-    ).rejects.toMatchObject({ code: "unavailable" });
+    expect(
+      await first.approve(request.enrollmentId, account.id, account.headers)
+    ).toBe("provisioning");
+    await first.reconcileCloudflareProvisioning();
     expect((await first.describe(request.enrollmentId)).status).toBe(
       "provisioning"
     );
@@ -410,6 +411,7 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     expect(await registry.findHost(hostId)).toBeNull();
     await expect(third.poll(poll)).rejects.toThrow("invalid_enrollment");
     await approveNext();
+    await third.reconcileCloudflareProvisioning();
     expect((await third.describe(next.enrollmentId)).status).toBe("approved");
   }, 20_000);
 

@@ -48,6 +48,15 @@ describe("host credential vault", () => {
       );
       await expect(client.poll()).rejects.toThrow("enrollment_expired");
       expect(vault.enrollment()).toBeNull();
+      vault.saveEnrollment({
+        enrollmentId,
+        expiresAt: Date.now() + 60_000,
+        pollSecret: "b".repeat(64),
+        verificationUrl: `${accountOrigin}/enroll/${enrollmentId}`,
+      });
+      fetchRelay.mockResolvedValueOnce(Response.json({ status: "failed" }));
+      await expect(client.poll()).rejects.toThrow("relay_rejected");
+      expect(vault.enrollment()).toBeNull();
     } finally {
       fetchRelay.mockRestore();
       vault.close();
