@@ -89,6 +89,7 @@ const schema = z
 export function loadRelayConfig(
   env: Record<string, string | undefined> = process.env
 ) {
+  const ingressProvider = env.RELAY_INGRESS_PROVIDER ?? "frp";
   const parsed = schema.safeParse({
     accountOrigin: env.RELAY_ACCOUNT_ORIGIN,
     authSecret: env.RELAY_AUTH_SECRET,
@@ -103,8 +104,10 @@ export function loadRelayConfig(
     maxHostsPerAccount: env.RELAY_MAX_HOSTS_PER_ACCOUNT ?? 3,
     maxCloudflareTunnels: env.RELAY_MAX_CLOUDFLARE_TUNNELS ?? 150,
     maxPendingEnrollments: env.RELAY_MAX_PENDING_ENROLLMENTS ?? 300,
-    enrollmentMode: env.RELAY_ENROLLMENT_MODE ?? "open",
-    ingressProvider: env.RELAY_INGRESS_PROVIDER ?? "frp",
+    enrollmentMode:
+      env.RELAY_ENROLLMENT_MODE ??
+      (ingressProvider === "cloudflare" ? "paused" : "open"),
+    ingressProvider,
     cloudflareAccountId: env.RELAY_CLOUDFLARE_ACCOUNT_ID,
     cloudflareApiToken: env.RELAY_CLOUDFLARE_API_TOKEN,
     cloudflareZoneDomain: env.RELAY_CLOUDFLARE_ZONE_DOMAIN,

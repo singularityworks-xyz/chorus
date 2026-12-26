@@ -84,6 +84,13 @@ hosts.
 
 ## Pilot and rollback
 
+Cloudflare defaults to paused when the enrollment setting is absent. Existing
+frp deployments without a setting keep their open default. The example starts
+paused for both. An explicit open setting still takes precedence, including
+when switching providers. Check this value before starting a new deployment.
+Only set `RELAY_ENROLLMENT_MODE=open` on an access-controlled test deployment
+or after the operator approves enrollment. Restart all relay workers together.
+
 1. Migrate PostgreSQL and run the relay behind account HTTPS. Confirm that
    signup works in the configured OAuth providers and Turnstile.
 2. Package the native connector for one laptop and one VPS. Enable internet

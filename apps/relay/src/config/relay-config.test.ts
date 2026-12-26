@@ -45,6 +45,16 @@ describe("relay configuration", () => {
       RELAY_CLOUDFLARE_ZONE_ID: "b".repeat(32),
       RELAY_INGRESS_PROVIDER: "cloudflare",
     };
+    expect(loadRelayConfig(testEnvironment).enrollmentMode).toBe("open");
+    expect(loadRelayConfig(cloudflareEnvironment).enrollmentMode).toBe(
+      "paused"
+    );
+    expect(
+      loadRelayConfig({
+        ...cloudflareEnvironment,
+        RELAY_ENROLLMENT_MODE: "open",
+      }).enrollmentMode
+    ).toBe("open");
     expect(loadRelayConfig(cloudflareEnvironment).ingressProvider).toBe(
       "cloudflare"
     );
