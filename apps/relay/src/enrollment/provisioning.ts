@@ -8,6 +8,7 @@ import { type RelayRegistry, RelayRegistryError } from "../registry/service";
 
 export interface ProvisioningJob {
   accountId: string;
+  attempts: number;
   enrollmentId: string;
   hostId: string;
 }
@@ -30,9 +31,9 @@ async function claim(registry: RelayRegistry, job: ProvisioningJob) {
    FROM relay_hosts h
    WHERE e.enrollment_id=$1 AND e.host_id=$2 AND h.host_id=e.host_id AND h.account_id=$3
      AND h.ingress_provider='cloudflare' AND NOT h.revoked AND NOT h.ready
-     AND e.status='provisioning' AND e.expires_at>now() AND e.next_attempt_at<=now()
+     AND e.provisioning_attempts<$4 AND e.status='provisioning' AND e.expires_at>now() AND e.next_attempt_at<=now()
    RETURNING h.hostname,e.origin_port AS "originPort",e.provisioning_attempts AS attempts`,
-    [job.enrollmentId, job.hostId, job.accountId]
+    [job.enrollmentId, job.hostId, job.accountId, MAX_ATTEMPTS]
   );
   return result.rows[0];
 }
@@ -56,6 +57,14 @@ async function recordFailure(
     );
     return;
   }
+  await markFailed(registry, job, attempts);
+}
+
+async function markFailed(
+  registry: RelayRegistry,
+  job: ProvisioningJob,
+  attempts: number
+) {
   await registry.transaction(async (client) => {
     const result = await client.query(
       `UPDATE relay_hosts SET revoked=true,cleanup_after=now()
@@ -79,6 +88,11 @@ export async function provisionDueHost(
   job: ProvisioningJob
 ) {
   const { registry, provider, envelope } = deps;
+  // An interrupted final attempt must not grant another provider call.
+  if (job.attempts >= MAX_ATTEMPTS) {
+    await markFailed(registry, job, job.attempts);
+    return;
+  }
   const lease = await claim(registry, job);
   if (!lease) {
     return;

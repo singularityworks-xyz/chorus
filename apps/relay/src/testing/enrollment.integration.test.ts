@@ -86,7 +86,7 @@ test.skipIf(!url)(
       });
       expect(calls).toBe(0);
       const job = enrollment.reconcileCloudflareProvisioning();
-      await started.promise;
+      await Promise.race([started.promise, job]);
       try {
         expect((await approval(enrollmentId, owner.headers)).status).toBe(202);
         expect((await approval(enrollmentId, stranger.headers)).status).toBe(
@@ -195,7 +195,7 @@ test.skipIf(!url)(
       expect((await approval(enrollmentId, owner.headers)).status).toBe(202);
       const job = enrollment.reconcileCloudflareProvisioning();
       try {
-        await started.promise;
+        await Promise.race([started.promise, job]);
         await worker().revokeHost(owner.id, hostId);
         expect((await db.registry.findHost(hostId))?.revoked).toBe(true);
         expect(removals).toBe(0);
@@ -255,6 +255,37 @@ test.skipIf(!url)(
       await expireLease();
       await worker().reconcileCloudflareProvisioning();
       expect(attempts).toBe(2);
+      expect((await enrollment.describe(enrollmentId)).status).toBe("failed");
+    } finally {
+      await db.close();
+    }
+  },
+  20_000
+);
+
+test.skipIf(!url)(
+  "an abandoned last lease fails without issuing a ninth provider call",
+  async () => {
+    let calls = 0;
+    const { db, begin, approval, enrollment, worker } = await setup({
+      provision() {
+        calls++;
+        throw new CloudflareProviderError("unavailable");
+      },
+      remove() {
+        return Promise.resolve();
+      },
+    });
+    try {
+      const owner = await db.owner();
+      const { enrollmentId } = await begin();
+      expect((await approval(enrollmentId, owner.headers)).status).toBe(202);
+      await db.registry.pool.query(
+        "UPDATE relay_enrollments SET provisioning_attempts=8,next_attempt_at=now() WHERE enrollment_id=$1",
+        [enrollmentId]
+      );
+      await worker().reconcileCloudflareProvisioning();
+      expect(calls).toBe(0);
       expect((await enrollment.describe(enrollmentId)).status).toBe("failed");
     } finally {
       await db.close();

@@ -365,7 +365,7 @@ export class RelayEnrollment {
     const due = await this.#registry.pool.query<
       ProvisioningJob & { expired: boolean }
     >(
-      `SELECT h.host_id AS "hostId", e.enrollment_id AS "enrollmentId",h.account_id AS "accountId",e.expires_at <= now() AS expired
+      `SELECT h.host_id AS "hostId", e.enrollment_id AS "enrollmentId",h.account_id AS "accountId",e.provisioning_attempts AS attempts,e.expires_at <= now() AS expired
        FROM relay_enrollments e JOIN relay_hosts h USING(host_id)
        WHERE h.ingress_provider='cloudflare' AND NOT h.revoked
          AND e.next_attempt_at <= now()
