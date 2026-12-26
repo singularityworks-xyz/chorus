@@ -1,0 +1,141 @@
+# Local relay qualification · December 26, 2026
+
+**Keep pilot enrollment paused.** These measurements cover local application
+work and recovery. The staging inventory, public tunnel recovery, signed
+installer, physical phones, named operator and rollback rehearsal remain open.
+There were zero live Cloudflare or mobile samples. A local threshold pass cannot
+establish a safe staging host count.
+
+## Environment and reproduction
+
+Use the [operator commands](README.md#local-workload-checks)
+from the repository root. The measurements used Bun 1.4.4 on arm64 macOS with
+ten logical CPUs. A loopback Linux container ran PostgreSQL 17.11 on arm64.
+Production mode was enabled for the load scripts. Test credentials and private
+schemas were disposable. The machine also ran development work. Reported load
+averages are one-minute values sampled at the start and end or before each
+alternating block. They lag short bursts of CPU and disk contention.
+
+## Current local results
+
+At `5529f9a`, the PostgreSQL CI command passed three times with 75 tests,
+1,005 assertions, zero skips and no leftover fixture schemas. The full suite
+with PostgreSQL enabled passed 1,335 tests and skipped seven Groq voice tests.
+Lint and all nine workspace type checks passed. Chromium at 390 and 1440 px
+verified approval, reload during setup, terminal failure, offline and signed
+online states. Browser requests went to in-process relay handlers using a test
+account session. Host credentials and signed messages were also exercised
+through the real host vault and client in a separate PostgreSQL-backed test.
+
+The production provider adapter received simulated HTTP responses. The tests
+dropped responses after remote writes, restarted workers with separate
+connection pools and checked that deletion must finish before quota returns.
+A registration pause still allowed completion, recovery from a lost
+acknowledgement after vault reopen, pairing and removal. Switching back to
+frp issued new frp credentials and retained cleanup of earlier managed hosts.
+These tests did not terminate an operating system process or contact a provider.
+
+Thirty rounds per mode completed with **zero failed operations**. Each cell
+shows pooled p95 and the number of individual rounds missing the threshold.
+The exit status uses the pooled values.
+
+| Workload | Distinct, zero delay | Retries, 100 ms delay | Target |
+| --- | ---: | ---: | ---: |
+| 3,000 approval attempts | 60.90 ms · 0 misses | 67.05 ms · 0 misses | <250 ms |
+| 3,000 shared rate decisions | 43.16 ms · 3 misses | **72.27 ms · 13 misses** | <50 ms |
+| 1,500 signed pairings | 132.68 ms · 0 misses | 260.24 ms · 1 miss | <300 ms |
+| 30 full setup batches | 391.36 ms | 2,968.54 ms | Diagnostic only |
+
+The distinct-host command exited 0 with load moving from 4.40 to 4.50.
+The retry command exited 1 with load moving from 4.50 to 5.39. Rate checks ran
+after queue processing, so their latency excludes the simulated provider call.
+Recheck shared decisions on an isolated staging database before admitting
+pilot traffic. The local comparison cannot establish the cause of this miss.
+
+## Approval, rate decisions and signed pairing
+
+Each round created a clean schema and two relay instances with separate registry
+and lock pools. The default workload prepared 100 independent challenge and
+owner pairs, then raced 100 approvals. Retry mode submitted two concurrent
+approvals for each of 50 owners and hosts. Both modes required one credential
+per host. Approval timing covered the service call, pool wait and durable
+reservation. It excluded initial challenge creation, HTTP, authentication and
+subsequent provider work. The setup timer also covered draining the queue
+through manually invoked workers, without production timer waits, real provider
+limits or network delays.
+
+Each round then timed 100 rate decisions, split evenly between a repeated
+principal and distinct principals. Exactly six requests for the repeated
+principal could succeed. Fifty pairings used 25 QR and 25 manual continuations.
+Timing started at claim and included signed verification and completion,
+redemption through the host handler, SQLite session issuance and a check for
+exactly one session. It excluded continuation creation, browser interaction,
+OAuth and network travel. The script uses the nearest-rank p95 and fails on
+an unsuccessful operation or a missed pooled target. Each mode is evaluated separately.
+
+## What changed under contention
+
+Each comparison alternated five blocks of six rounds per version. The table
+uses the median of the 30 individual round p95s, with the range and the number
+of rounds missing the 250 ms approval target. Each row covers 3,000 approval
+calls. All calls completed successfully.
+
+| Scenario | Revision | Median p95 | Range | Missed |
+| --- | --- | ---: | ---: | ---: |
+| 50 owners plus retries, 100 ms provider delay | Synchronous `6b3787c` | 1,493.59 ms | 1,402.00–1,621.94 ms | 30/30 |
+| Same workload | Queued `cc62551` | 90.14 ms | 60.11–905.30 ms | 1/30 |
+| 100 distinct owners, zero delay | Exclusive quota `0b38af1` | 277.07 ms | 109.62–839.40 ms | 16/30 |
+| Same workload | Bounded parallel quota `ececc9a` | 99.69 ms | 55.56–487.64 ms | 2/30 |
+
+The first comparison separates operator approval from tunnel setup. The
+synchronous baseline includes the injected delay and cannot stand in for a
+provider-excluded production measurement. In an earlier zero-delay exploratory
+trial on a busy machine, pooled approval, rate and pairing p95s reached about
+1,218 ms, 557 ms and 1,675 ms respectively. Under contention a preliminary
+queued-worker trial still missed all three budgets at 341 ms, 89 ms and 326 ms.
+
+During the distinct-owner comparison load ranged from 8.39 to 14.00. Browser,
+build and VM activity overlapped the run. All 3,000 pairing operations across
+both versions succeeded. Pairing median round p95 was 220.63 ms before and
+220.66 ms after. Seven rounds before and eight after missed 300 ms. Eleven
+rounds before and ten after missed 50 ms for rate decisions. This change
+improved reservation contention without eliminating sensitivity to host load.
+
+With builds paused, a separate 30-round check of the bounded quota code had
+pooled p95s of 95.14 ms for approvals, 44.20 ms for rate checks and 285.90 ms
+for pairing. Zero approval rounds, five rate rounds and one pairing round
+missed their thresholds. Load moved from 9.87 to 9.60. One complete run can
+hide a slow burst, so keep the per-round output for any staging decision.
+
+## Local board control
+
+At `503991a`, ten pairs of ten-second blocks alternated which condition ran
+first. Every block committed 50 moves per second with one local WebSocket
+mirror. The second condition added two authenticated managed sockets. This
+ran alongside the longer soak on the same machine. Each condition delivered
+5,000 edits locally. Managed sockets received 10,000 updates in total. All
+mirrors converged without dropped frames or pending work at the final checks.
+
+| Condition | Median block p95 commit | Median block p95 local application | Worst local application |
+| --- | ---: | ---: | ---: |
+| Local client alone | 0.890 ms | 1 ms | 65 ms |
+| Local plus two managed clients | 1.377 ms | 1.5 ms | 127 ms |
+
+The loaded condition showed a small increase. The measurements include
+concurrent machine work and client projection, and do not measure screen
+painting. Repeat on isolated pilot hardware before claiming unaffected local
+board performance.
+
+## One-hour WebSocket soak
+
+The run started at 10:24:12 UTC at `823e63e`. Final duration, percentiles and
+resource observations are pending. The harness uses 100 independent SQLite
+workspace stores, production WebSocket handlers and 200 authenticated Bun
+clients in one process on loopback. It schedules 50 moves per second across
+the group, rotating the active workspace every second. Each minute 20 clients
+disconnect, miss an extra move and resume with a cursor. Each mirror checks
+the resulting board and sequence against the host.
+
+Delivery measures event timestamp through client projection. Recovery measures
+reconnect start through applying the missed event. Neither measures physical
+screen rendering, real mobile networking or public tunnel reachability.

@@ -27,7 +27,7 @@ Each run creates a random private schema and drops it on teardown. The
 integration tests skip when the variable is unset.
 
 ```sh
-bun test ./apps/relay/src/testing/postgres.integration.test.ts ./apps/relay/src/testing/postgres.test.ts
+bun test ./apps/relay/src/testing/ ./scripts/relay-load/enrollment.integration.test.ts
 ```
 
 Check that the integration tests ran with no skips. They exercise quota races,
@@ -40,6 +40,83 @@ responses. It loses responses after tunnel creation, DNS creation, token
 retrieval and DNS deletion. Fresh workers reconcile the same database and
 must retain the tunnel reservation until cleanup succeeds. Repeat provisioning
 and removal on a staging zone before admitting pilot hosts.
+
+### Enrollment and rollback
+
+Build the portal with `bun run --cwd apps/relay build` and run
+`bun apps/relay/src/migrate.ts` before starting the new relay. The migration
+adds `relay_enrollments.provisioning_failed`. Keep it during a rollback.
+Drain older workers before sending approval traffic to the new version.
+
+HTTP 202 confirms account approval and a durable reservation. The portal shows
+**Setting up** until Cloudflare provides credentials. The computer keeps polling,
+saves its credential locally and acknowledges receipt. **Connected** requires
+recent signed presence. The account cannot open a host that is still offline.
+An approved managed grant expires one day after approval. Acknowledgement
+immediately releases pending capacity, erases the delivery credential and keeps
+the receipt until that original deadline. Every minute a worker removes up to
+500 expired terminal receipts, skipping locked rows.
+
+Each process runs at most one provisioning pass and one cleanup pass at a time.
+Each scans up to 20 due jobs and processes them in order. A two-minute lease
+protects interrupted work. A per-host database lock prevents overlapping
+provider calls while the original worker remains connected. Transient failures
+back off from 15 seconds to 15 minutes. Rejections, ownership conflicts and an
+exhausted eight-attempt budget stop provisioning. The host can read the failure
+for five minutes or until a fresh attempt replaces it after cleanup. Revoked
+tunnels still consume capacity until provider deletion succeeds.
+
+Use the same quota and a session-capable PostgreSQL connection on every worker.
+Transactions use `READ COMMITTED` so a capacity check after taking a lock sees
+the previous holder's commit. Up to eight managed reservations can run together
+when at least eight slots remain. At the boundary, writers release their shared
+locks and recheck under the exclusive quota lock. Keep the eight lock keys
+consistent across relay versions. The account limit still applies separately.
+
+Check the backlog without reading credentials or user data.
+
+```sql
+SELECT status, provisioning_failed, count(*), min(next_attempt_at) AS oldest_due
+FROM relay_enrollments
+WHERE status = 'provisioning' OR provisioning_failed
+GROUP BY status, provisioning_failed;
+
+SELECT count(*) AS pending_removals, min(cleanup_after) AS oldest_retry
+FROM relay_hosts
+WHERE revoked AND ingress_provider = 'cloudflare';
+```
+
+If retries persist, pause new registrations, check provider permissions and
+quota, then reconcile the tunnel and DNS inventory before reopening. Keep the
+managed credentials in place during a switch to frp. New approvals use frp,
+while previously reserved Cloudflare hosts can finish setup and removal.
+
+### Local workload checks
+
+From the repository root, use the same test database and a locally installed
+Playwright Chromium browser for the first four commands. Run each workload
+separately and capture its JSON output, exit code, commit and machine load.
+
+```sh
+bun run --cwd apps/relay build
+bun scripts/relay-load/portal.ts
+NODE_ENV=production bun scripts/relay-load/run.ts 30 0 distinct
+NODE_ENV=production bun scripts/relay-load/run.ts 30 100 retry
+NODE_ENV=production bun apps/serve/scripts/remote-soak/control.ts
+NODE_ENV=production bun apps/serve/scripts/remote-soak/run.ts 100 3600
+```
+
+The database workload accepts rounds, simulated provider delay in milliseconds
+and either `distinct` (100 owners and hosts) or `retry` (50 owners with two
+concurrent approvals each). Both modes check 100 shared rate decisions and
+50 signed pairing handoffs per round. The local control compares one local
+client with and without two managed listeners. The hour run creates 100
+temporary workspaces and 200 loopback WebSocket clients. A shorter smoke check
+can use `2 3` in place of `100 3600`.
+
+Review the [local measurements](qualification.md) alongside
+the separate staging requirements below. These commands do not contact live
+Cloudflare, sign in to OAuth providers or exercise a physical phone.
 
 ## Configuration and routing
 

@@ -53,3 +53,11 @@ token request. They share a real database pool. It does not kill an operating
 system process or contact Cloudflare. The host replay test uses local session
 storage and simulated relay replies. Live transport, physical phone pairing
 and staging load tests are still open.
+
+## Admission and workload follow-up
+
+At `5529f9a`, the expanded PostgreSQL suite passed three times (75 passes,
+1,005 assertions, zero skips). Workers now have separate connection pools
+sharing one test schema. The full suite passed 1,335 tests and skipped seven
+Groq voice cases. The [local qualification record](../deploy/relay/qualification.md)
+lists the mixed retry rate-check miss and remaining staging checks.
