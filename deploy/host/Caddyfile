@@ -1,5 +1,7 @@
 {
 	admin off
+	# Enforce denials before terminal proxy handles.
+	order respond before redir
 	auto_https disable_redirects
 	servers {
 		max_header_size 32KB

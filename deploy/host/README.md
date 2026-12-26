@@ -128,3 +128,27 @@ routes and the Serve socket. Internet browsers use the public HTTPS address and
 a pairing code. The browser never receives the root signing secret. This behavior
 has real HTTP/SQLite coverage and a build-stage test through Next standalone;
 actual browser cookie handling and packaged launcher acceptance remain required.
+
+## Local gateway acceptance
+
+Use a checksum-verified Caddy 2.11.7 executable, Node and OpenSSL with
+`req -addext` support. From the repository root run
+
+```sh
+bun run build
+bun apps/serve/src/hosting/testing/gateway-smoke.ts /absolute/path/to/caddy
+```
+
+The check validates both generated configurations with Caddy. It then starts
+each gateway on loopback with Next standalone, a fresh SQLite session registry
+and a fixture backend that verifies real Chorus cookies and emits one test
+event per command. The frp listener uses a disposable TLS certificate in place
+of ACME. The Cloudflare listener receives HTTP with the configured host header,
+as it would from a local connector. Neither test opens a tunnel.
+
+The checks cover host and origin isolation, bootstrap and management denials,
+cookie isolation, cache headers, authenticated HTTP and WebSocket forwarding,
+and event delivery through the gateway. The Cloudflare listener also compares
+50 requests and 50 upgrades to a direct connection after five warmups each.
+The check fails above 10 ms added p95 for either operation. This local budget
+excludes the public network, the connector and provider services.
