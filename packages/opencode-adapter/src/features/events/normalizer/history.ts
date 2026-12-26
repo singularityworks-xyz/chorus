@@ -47,3 +47,58 @@ export function normalizeSessionHistory(
   }
   return events;
 }
+
+function hasCompletedAnswer(message?: SessionMessageWithParts) {
+  if (!message || message.info.role !== "assistant") {
+    return false;
+  }
+  const { info, parts } = message;
+  if (
+    info.error ||
+    info.summary ||
+    parts.some(
+      (part) => part.type === "tool" && !part.metadata?.providerExecuted
+    )
+  ) {
+    return false;
+  }
+  if (info.finish) {
+    return info.finish === "stop";
+  }
+  // Older histories can omit the finish reason. Streaming text alone is insufficient.
+  return parts.some(
+    (part) =>
+      part.type === "text" &&
+      !part.ignored &&
+      !part.synthetic &&
+      part.text.trim() &&
+      info.time.completed !== undefined
+  );
+}
+
+export function normalizeSessionRecovery(
+  sessionID: string,
+  messages: SessionMessageWithParts[],
+  scope = "default"
+) {
+  // A board may reuse the same session for planning, implementation and retries.
+  let parentID: string | undefined;
+  const turn: SessionMessageWithParts[] = [];
+  for (const message of messages) {
+    const { info } = message;
+    if (info.sessionID && info.sessionID !== sessionID) {
+      continue;
+    }
+    if (info.role === "user") {
+      parentID = info.id;
+      turn.length = 0;
+    } else if (!parentID || info.parentID === parentID) {
+      turn.push(message);
+    }
+  }
+  return {
+    sessionID,
+    completed: hasCompletedAnswer(turn.at(-1)),
+    events: normalizeSessionHistory(sessionID, turn, scope),
+  };
+}

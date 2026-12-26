@@ -5,7 +5,7 @@ import type {
   EventStreamOptions,
   OpenCodeAdapter,
 } from "@chorus/oc-adapter";
-import { normalizeSessionHistory } from "@chorus/oc-adapter";
+import { normalizeSessionRecovery } from "@chorus/oc-adapter";
 import { OpenCodeBridge } from "../bridge";
 
 describe("OpenCodeBridge stream lifecycle", () => {
@@ -16,7 +16,7 @@ describe("OpenCodeBridge stream lifecycle", () => {
     });
     const received: string[] = [];
     const adapter = {
-      normalizeHistory: normalizeSessionHistory,
+      normalizeRecovery: normalizeSessionRecovery,
       events: {
         subscribe: mock(
           (
@@ -109,7 +109,7 @@ describe("OpenCodeBridge stream lifecycle", () => {
     });
     let reconciliationCount = 0;
     const adapter = {
-      normalizeHistory: normalizeSessionHistory,
+      normalizeRecovery: normalizeSessionRecovery,
       events: {
         subscribe: mock(
           (

@@ -14,6 +14,7 @@ interface FixtureSession {
   approved: boolean;
   busy: boolean;
   canStreamReasoning: boolean;
+  completedAt?: number;
   currentAgent: "build" | "plan";
   currentMessageId: string;
   currentReasoningPartId: string;
@@ -107,6 +108,11 @@ export function startScriptedEngine({
         status: { type: busy ? "busy" : "idle" },
       },
     });
+  }
+
+  function completeTurn(entry: FixtureSession) {
+    entry.completedAt = Date.now();
+    status(entry, false);
   }
 
   function part(entry: FixtureSession) {
@@ -256,7 +262,7 @@ export function startScriptedEngine({
         time: timestamp,
       },
     });
-    status(child, false);
+    completeTurn(child);
   }
 
   function advanceActivity(
@@ -313,7 +319,7 @@ export function startScriptedEngine({
         properties: { sessionID, part: part(entry), time: Date.now() },
       });
       entry.canStreamReasoning = false;
-      status(entry, false);
+      completeTurn(entry);
     }
     return Response.json(true);
   }
@@ -324,6 +330,7 @@ export function startScriptedEngine({
       clearTimeout(pendingPlanTimer);
       pendingPlanTimers.delete(entry.session.id);
     }
+    entry.completedAt = undefined;
     entry.turnNumber += 1;
     entry.currentMessageId = `message-${entry.session.id}-${entry.turnNumber}`;
     entry.currentReasoningPartId = `reasoning-${entry.session.id}-${entry.turnNumber}`;
@@ -429,7 +436,7 @@ export function startScriptedEngine({
         return;
       }
       entry.canStreamReasoning = false;
-      status(entry, false);
+      completeTurn(entry);
     }, 900);
     pendingPlanTimers.set(entry.session.id, timer);
   }
@@ -630,7 +637,7 @@ export function startScriptedEngine({
       });
       setTimeout(() => {
         if (entry.pendingQuestions.size === 0) {
-          status(entry, false);
+          completeTurn(entry);
         }
       }, 100);
       return Response.json(true);
@@ -641,6 +648,53 @@ export function startScriptedEngine({
       status(entry, false);
     }
     return Response.json(true);
+  }
+
+  function sessionHistory(entry: FixtureSession) {
+    if (!entry.prompted) {
+      return Response.json([] satisfies SessionMessageWithParts[]);
+    }
+
+    const userInfo = {
+      id: `user-${entry.session.id}-${entry.turnNumber}`,
+      sessionID: entry.session.id,
+      role: "user",
+      time: { created: entry.session.time.created },
+      agent: entry.currentAgent,
+      model: { providerID: "fixture", modelID: "scripted" },
+    } satisfies Extract<Message, { role: "user" }>;
+    const assistantInfo = {
+      id: entry.currentMessageId,
+      sessionID: entry.session.id,
+      role: "assistant",
+      time: {
+        created: entry.session.time.created,
+        completed: entry.completedAt,
+      },
+      finish: entry.completedAt === undefined ? undefined : "stop",
+      parentID: userInfo.id,
+      modelID: "scripted",
+      providerID: "fixture",
+      mode: entry.currentAgent,
+      agent: entry.currentAgent,
+      path: {
+        cwd: entry.session.directory,
+        root: entry.session.directory,
+      },
+      cost: 0,
+      tokens: {
+        input: 0,
+        output: 0,
+        reasoning: 0,
+        cache: { read: 0, write: 0 },
+      },
+    } satisfies Extract<Message, { role: "assistant" }>;
+    const parts = [reasoningPart(entry), part(entry)] satisfies Part[];
+    const history = [
+      { info: userInfo, parts: [] },
+      { info: assistantInfo, parts },
+    ] satisfies SessionMessageWithParts[];
+    return Response.json(history);
   }
 
   async function sessionRequest(request: Request, url: URL, directory: string) {
@@ -673,48 +727,8 @@ export function startScriptedEngine({
       case "abort":
         status(entry, false);
         return Response.json(true);
-      case "message": {
-        if (!entry.prompted) {
-          return Response.json([] satisfies SessionMessageWithParts[]);
-        }
-
-        const userInfo = {
-          id: `user-${entry.session.id}-${entry.turnNumber}`,
-          sessionID: entry.session.id,
-          role: "user",
-          time: { created: entry.session.time.created },
-          agent: entry.currentAgent,
-          model: { providerID: "fixture", modelID: "scripted" },
-        } satisfies Extract<Message, { role: "user" }>;
-        const assistantInfo = {
-          id: entry.currentMessageId,
-          sessionID: entry.session.id,
-          role: "assistant",
-          time: { created: entry.session.time.created },
-          parentID: userInfo.id,
-          modelID: "scripted",
-          providerID: "fixture",
-          mode: entry.currentAgent,
-          agent: entry.currentAgent,
-          path: {
-            cwd: entry.session.directory,
-            root: entry.session.directory,
-          },
-          cost: 0,
-          tokens: {
-            input: 0,
-            output: 0,
-            reasoning: 0,
-            cache: { read: 0, write: 0 },
-          },
-        } satisfies Extract<Message, { role: "assistant" }>;
-        const parts = [reasoningPart(entry), part(entry)] satisfies Part[];
-        const history = [
-          { info: userInfo, parts: [] },
-          { info: assistantInfo, parts },
-        ] satisfies SessionMessageWithParts[];
-        return Response.json(history);
-      }
+      case "message":
+        return sessionHistory(entry);
       case "revert": {
         const body = revertSchema.parse(await request.json());
         entry.session.revert = { messageID: body.messageID };
@@ -974,7 +988,7 @@ export function startScriptedEngine({
         throw new Error("scripted session needs approval");
       }
       entry.text = `${sessionID}\n`;
-      status(entry, false);
+      completeTurn(entry);
     },
     async stop() {
       for (const timer of keepAliveTimers) {
