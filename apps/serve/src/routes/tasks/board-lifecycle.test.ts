@@ -169,3 +169,30 @@ describe("board task commands", () => {
     });
   });
 });
+
+test("redirect validates the instruction and never accepts session or directory overrides", async () => {
+  const { app, boardTasks } = makeApp();
+  const submit = (input: object) =>
+    app.handle(
+      new Request("http://localhost/boards/b/tasks/t/redirect", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+      })
+    );
+  for (const input of [
+    { text: "  " },
+    { text: "x".repeat(4001) },
+    { text: "Go", directory: "/tmp" },
+    { text: "Go", sessionID: "other" },
+  ]) {
+    expect((await submit(input)).status).toBe(422);
+  }
+  expect(boardTasks.redirectTask).not.toHaveBeenCalled();
+  const response = await submit({ text: "  Focus on tests  " });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ accepted: true });
+  expect(boardTasks.redirectTask).toHaveBeenCalledWith("b", "t", {
+    text: "Focus on tests",
+  });
+});

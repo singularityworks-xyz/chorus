@@ -1,6 +1,7 @@
 import type {
   BoardSessionHistoryCommand,
   BoardTaskFinalizeReviewInput,
+  BoardTaskRedirectInput,
   QueueBoardPromptInput,
   WorkspaceMutation,
 } from "@chorus/contracts";
@@ -10,6 +11,7 @@ import { BoardSessionRegistry } from "./board-session-registry";
 import type { BoardTaskBridge } from "./bridge";
 import { recoverRunActivity } from "./history/run-activity";
 import { BoardSessionHistory } from "./history/service";
+import { redirectTask } from "./lifecycle/redirect";
 import { BoardTaskLifecycle } from "./lifecycle/service";
 import { BoardTaskQueue } from "./queue/service";
 import { BoardTaskReview } from "./review/service";
@@ -91,6 +93,10 @@ export class BoardTaskService {
 
   retryTask(boardId: string, taskId: string) {
     return this.#queue.retryTask(boardId, taskId);
+  }
+
+  redirectTask(boardId: string, taskId: string, input: BoardTaskRedirectInput) {
+    return redirectTask(this.#runtime, boardId, taskId, input);
   }
 
   abortTask(boardId: string, taskId: string) {

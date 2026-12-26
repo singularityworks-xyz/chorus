@@ -34,6 +34,7 @@ export class BoardTaskCommandError extends Error {
     | "task_not_found"
     | "task_not_queued"
     | "task_not_retryable"
+    | "task_not_running"
     | "task_not_abortable"
     | "abort_not_accepted"
     | "task_not_reviewable"

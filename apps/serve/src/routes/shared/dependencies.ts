@@ -31,6 +31,7 @@ type RouteBridge = Pick<
 
 type RouteBoardTasks = Pick<
   BoardTaskService,
+  | "redirectTask"
   | "abortTask"
   | "assertBoardOpen"
   | "assertCheckoutAuthorized"
