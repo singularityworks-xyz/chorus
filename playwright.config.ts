@@ -39,7 +39,11 @@ export default defineConfig({
         "**/canvas-controls.e2e.ts",
         "**/session-history.e2e.ts",
       ],
-      use: { ...devices["Pixel 7"] },
+      // CHORUS_E2E_WEBKIT=1 bun run e2e --project=mobile -g @pairing
+      use:
+        process.env.CHORUS_E2E_WEBKIT === "1"
+          ? { ...devices["iPhone 13"], channel: undefined }
+          : { ...devices["Pixel 7"] },
     },
   ],
   webServer: [
