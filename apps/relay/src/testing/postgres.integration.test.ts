@@ -6,12 +6,8 @@ import {
   expect,
   test,
 } from "bun:test";
-import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import {
-  createRelayPairingManualCode,
-  hostPublicKeySchema,
-  relayHostProofMessage,
-} from "@chorus/contracts";
+import { randomBytes } from "node:crypto";
+import { createRelayPairingManualCode } from "@chorus/contracts";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import { RelayEnrollment } from "../enrollment/service";
@@ -21,6 +17,7 @@ import { PostgresRelayRateBucketStore } from "../rate-limit/postgres-store";
 import { SharedRelayRateLimiter } from "../rate-limit/shared";
 import { RelayRegistry, RelayRegistryError } from "../registry/service";
 import { createCloudflareFixture, tunnelId } from "./cloudflare";
+import { createSignedHost } from "./host-proof";
 import { createPostgresFixture } from "./postgres";
 
 const databaseUrl = process.env.CHORUS_TEST_POSTGRES_URL;
@@ -281,7 +278,7 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
   }, 20_000);
 
   test("workers recover a single tunnel after lost responses and retain its quota until cleanup", async () => {
-    const { registry, relay, publicKey, owner, config } = database();
+    const { registry, relay, publicKey, owner, config, openPool } = database();
     const account = await owner();
     const hostId = crypto.randomUUID();
     const cloudflare = createCloudflareFixture([
@@ -292,13 +289,14 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     ]);
     const worker = () =>
       new RelayEnrollment(
-        new RelayRegistry(registry.pool, {
+        new RelayRegistry(openPool(), {
           ...config,
           maxCloudflareTunnels: 1,
         }),
         relay,
         config,
-        cloudflare.provider
+        cloudflare.provider,
+        openPool(2)
       );
     const first = worker();
     const request = await first.begin({
@@ -391,11 +389,7 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
   async function pairingHost() {
     const { registry, config, owner } = database();
     const account = await owner();
-    const keys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-    const publicKey = hostPublicKeySchema.parse(
-      keys.publicKey.export({ format: "jwk" })
-    );
-    const hostId = crypto.randomUUID();
+    const { hostId, publicKey, hostRequest } = createSignedHost();
     await registry.transaction(async (client) => {
       await registry.reserveHost(client, {
         accountId: account.id,
@@ -414,20 +408,6 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
         config.authSecret
       ),
     });
-    const hostRequest = (path: string, payload: unknown) => {
-      const unsigned = {
-        hostId,
-        nonce: randomBytes(16).toString("hex"),
-        payload: JSON.stringify(payload),
-        timestamp: Date.now(),
-      };
-      const signature = sign(
-        "sha256",
-        Buffer.from(relayHostProofMessage(unsigned, "POST", path)),
-        { dsaEncoding: "ieee-p1363", key: keys.privateKey }
-      ).toString("base64url");
-      return { ...unsigned, signature };
-    };
     return { account, hostId, pairing, hostRequest, registry };
   }
 
