@@ -6,6 +6,7 @@ import {
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import type { TunnelHost } from "../tunnel/policy";
+import { hasTunnelCapacity } from "./tunnel-capacity";
 
 export const RELAY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS relay_hosts (
@@ -159,7 +160,7 @@ export class RelayRegistry {
   async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     try {
-      await client.query("BEGIN");
+      await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
       const value = await work(client);
       await client.query("COMMIT");
       return value;
@@ -219,14 +220,15 @@ export class RelayRegistry {
       ready?: boolean;
     }
   ): Promise<string> {
-    if (input.ingressProvider === "cloudflare") {
-      await client.query("SELECT pg_advisory_xact_lock(17475, 3)");
-      const count = await client.query<{ count: number }>(
-        "SELECT count(*)::int AS count FROM relay_hosts WHERE ingress_provider='cloudflare'"
-      );
-      if ((count.rows[0]?.count ?? 0) >= this.#maxCloudflareTunnels) {
-        throw new RelayRegistryError("capacity");
-      }
+    if (
+      input.ingressProvider === "cloudflare" &&
+      !(await hasTunnelCapacity(
+        client,
+        input.hostId,
+        this.#maxCloudflareTunnels
+      ))
+    ) {
+      throw new RelayRegistryError("capacity");
     }
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",

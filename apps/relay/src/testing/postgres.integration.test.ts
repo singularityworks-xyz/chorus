@@ -304,6 +304,100 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     expect(await registry.listHosts(account.id)).toHaveLength(1);
   }, 20_000);
 
+  test("managed reservations interoperate with exclusive writers and serialize the last seven slots", async () => {
+    const { registry, config, openPool, publicKey, owner } = database();
+    const pool = openPool(1);
+    await pool.query("SET default_transaction_isolation='repeatable read'");
+    const worker = new RelayRegistry(pool, {
+      ...config,
+      maxCloudflareTunnels: 8,
+    });
+    const account = await owner();
+    const probe = async () => {
+      const result = await registry.pool.query<{
+        exclusive: boolean;
+        shared: boolean;
+      }>(
+        "SELECT pg_try_advisory_xact_lock(17475,3) AS exclusive, pg_try_advisory_xact_lock_shared(17475,3) AS shared"
+      );
+      return result.rows[0];
+    };
+    for (const shared of [true, false]) {
+      await worker.transaction(async (client) => {
+        const isolation = await client.query("SHOW transaction_isolation");
+        expect(isolation.rows[0].transaction_isolation).toBe("read committed");
+        await worker.reserveHost(client, {
+          accountId: account.id,
+          hostId: crypto.randomUUID(),
+          label: "Laptop",
+          publicKey,
+          ingressProvider: "cloudflare",
+          ready: false,
+        });
+        expect(await probe()).toEqual({ exclusive: false, shared });
+      });
+      expect(await probe()).toEqual({ exclusive: true, shared: true });
+    }
+  }, 20_000);
+
+  test("two pools reserve only available managed slots and roll back the excess jobs", async () => {
+    const { registry, relay, publicKey, owner, config, openPool } = database();
+    const workers = Array.from(
+      { length: 2 },
+      () =>
+        new RelayEnrollment(
+          new RelayRegistry(openPool(), {
+            ...config,
+            maxCloudflareTunnels: 10,
+          }),
+          relay,
+          config,
+          createCloudflareFixture([]).provider,
+          openPool(2)
+        )
+    );
+    const accounts = await Promise.all(
+      Array.from({ length: 6 }, () => owner())
+    );
+    const requests = await Promise.all(
+      Array.from({ length: 24 }, (_, i) =>
+        workers[i % 2].begin({
+          hostId: crypto.randomUUID(),
+          label: "Laptop",
+          publicKey,
+        })
+      )
+    );
+    const results = await Promise.allSettled(
+      requests.map(({ enrollmentId }, i) => {
+        const account = accounts[i % accounts.length];
+        return workers[(i + Math.floor(i / accounts.length)) % 2].approve(
+          enrollmentId,
+          account.id,
+          account.headers
+        );
+      })
+    );
+    expect(
+      results.filter((result) => result.status === "fulfilled")
+    ).toHaveLength(10);
+    for (const result of results) {
+      if (result.status === "rejected") {
+        expect(result.reason).toBeInstanceOf(RelayRegistryError);
+        expect(["host_limit", "capacity"]).toContain(result.reason.code);
+      }
+    }
+    const pending = await registry.pool.query(
+      "SELECT enrollment_id FROM relay_enrollments WHERE status='pending'"
+    );
+    expect(pending.rowCount).toBe(14);
+    for (const account of accounts) {
+      expect((await registry.listHosts(account.id)).length).toBeLessThanOrEqual(
+        config.maxHostsPerAccount
+      );
+    }
+  }, 20_000);
+
   test("workers recover a single tunnel after lost responses and retain its quota until cleanup", async () => {
     const { registry, relay, publicKey, owner, config, openPool } = database();
     const account = await owner();
