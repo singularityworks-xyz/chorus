@@ -180,7 +180,9 @@ export class RelayEnrollment {
     headers: Headers
   ): Promise<"approved" | "provisioning"> {
     z.uuid().parse(enrollmentId);
-    if (this.#cloudflare) {
+    // A relay switched back to frp can retain Cloudflare credentials to
+    // reconcile earlier reservations and remove existing tunnels.
+    if (this.#config.ingressProvider === "cloudflare") {
       return this.#reserveCloudflare(enrollmentId, accountId);
     }
     let createdClientId: string | undefined;

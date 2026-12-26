@@ -27,7 +27,7 @@ test.skipIf(!url)(
     const fetchRelay = spyOn(network, "fetch");
     let vault: HostVault | undefined;
     try {
-      const { config, relay } = db;
+      const { managedConfig: config, relay } = db;
       const { accountOrigin, hostsDomain, tunnelOrigin } = config;
       const operator = { accountOrigin, hostsDomain, tunnelOrigin };
       const provider = createCloudflareFixture();
