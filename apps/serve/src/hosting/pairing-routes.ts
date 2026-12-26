@@ -29,8 +29,11 @@ interface HostPairingGateway {
     allowMissingOrigin?: boolean
   ): boolean;
   readonly accountOrigin: string | null;
-  completePairingHandoff(input: unknown): Promise<void>;
-  verifyPairingHandoff(input: unknown): Promise<unknown>;
+  completePairingHandoff(
+    input: unknown,
+    retryCompleted: boolean
+  ): Promise<void>;
+  verifyPairingHandoff(input: unknown): Promise<{ complete: boolean }>;
 }
 
 function readAttemptCookie(header: string | null): string | null {
@@ -221,12 +224,15 @@ export function createHostPairingRoutes(options: {
       }
       attempts.recordFailure(browserAttempt);
       const handoff = { ...body.data, browserAttempt };
-      await options.remote.verifyPairingHandoff(handoff);
+      const verified = await options.remote.verifyPairingHandoff(handoff);
       const deviceId = options.registry.pairingDeviceId({
         browserAttempt,
         intentId: handoff.intentId,
       });
-      await options.remote.completePairingHandoff({ ...handoff, deviceId });
+      await options.remote.completePairingHandoff(
+        { ...handoff, deviceId },
+        verified.complete
+      );
       const expiresAt = Date.now() + SESSION_TTL_SECONDS * 1000;
       const issued = options.registry.issuePairingSession({
         browserAttempt,

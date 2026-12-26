@@ -548,6 +548,112 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     return { account, hostId, pairing, hostRequest, registry };
   }
 
+  test("an intent retained by an older paused host cannot be claimed", async () => {
+    const { account, hostId, pairing, hostRequest, registry } =
+      await pairingHost();
+    const qrSecret = randomBytes(32).toString("base64url");
+    await pairing.createIntent(
+      hostRequest("/v1/hosts/pairing", {
+        intentId: crypto.randomUUID(),
+        qrSecret,
+        manualCode: createRelayPairingManualCode(),
+      })
+    );
+    const { continuation } = await pairing.createContinuation(
+      { method: "qr", secret: qrSecret },
+      "127.0.0.1"
+    );
+    await registry.pool.query(
+      "UPDATE relay_hosts SET cloudflare_status='paused' WHERE host_id=$1",
+      [hostId]
+    );
+    const claim = () => pairing.claim({ continuation }, account.id);
+    await expect(claim()).rejects.toThrow("invalid");
+    await pairing.recordPresence(
+      hostRequest("/v1/hosts/presence", { ready: true })
+    );
+    await expect(claim()).rejects.toThrow("invalid");
+  });
+
+  test("an intent arriving after the host pauses cannot start a new pairing", async () => {
+    const { pairing, hostRequest } = await pairingHost();
+    await pairing.recordPresence(
+      hostRequest("/v1/hosts/presence", { ready: false, paused: true })
+    );
+    const create = () =>
+      pairing.createIntent(
+        hostRequest("/v1/hosts/pairing", {
+          intentId: crypto.randomUUID(),
+          manualCode: createRelayPairingManualCode(),
+          qrSecret: randomBytes(32).toString("base64url"),
+        })
+      );
+    await expect(create()).rejects.toThrow("invalid");
+    await pairing.recordPresence(
+      hostRequest("/v1/hosts/presence", { ready: true })
+    );
+    expect((await create()).expiresAt).toBeGreaterThan(Date.now());
+  });
+
+  test.each([
+    "pending",
+    "claimed",
+    "complete",
+  ] as const)("after pause and resume only completed pairings remain valid (initial state %s)", async (state) => {
+    const { account, pairing, hostRequest } = await pairingHost();
+    const intentId = crypto.randomUUID();
+    const qrSecret = randomBytes(32).toString("base64url");
+    await pairing.createIntent(
+      hostRequest("/v1/hosts/pairing", {
+        intentId,
+        qrSecret,
+        manualCode: createRelayPairingManualCode(),
+      })
+    );
+    const { continuation } = await pairing.createContinuation(
+      { method: "qr", secret: qrSecret },
+      "127.0.0.1"
+    );
+    const claim = () => pairing.claim({ continuation }, account.id);
+    const pauseResume = async () => {
+      await pairing.recordPresence(
+        hostRequest("/v1/hosts/presence", { paused: true, ready: false })
+      );
+      await pairing.recordPresence(
+        hostRequest("/v1/hosts/presence", { ready: true })
+      );
+    };
+    if (state === "pending") {
+      await pauseResume();
+      await expect(claim()).rejects.toThrow("invalid");
+      return;
+    }
+    const { handoff } = await claim();
+    const payload = {
+      intentId,
+      handoff,
+      browserAttempt: randomBytes(32).toString("hex"),
+    };
+    const deviceId = randomBytes(16).toString("hex");
+    const verify = () =>
+      pairing.verifyHandoff(hostRequest("/v1/hosts/pairing/verify", payload));
+    const complete = () =>
+      pairing.completeHandoff(
+        hostRequest("/v1/hosts/pairing/complete", { ...payload, deviceId })
+      );
+    await verify();
+    if (state === "claimed") {
+      await pauseResume();
+      await expect(verify()).rejects.toThrow("invalid");
+      await expect(complete()).rejects.toThrow("invalid");
+      return;
+    }
+    await complete();
+    await pauseResume();
+    expect(await verify()).toMatchObject({ complete: true, intentId });
+    expect(await complete()).toEqual({ complete: true });
+  });
+
   test("prunes expired pairing intents without removing active claims or completed recovery", async () => {
     const { registry, hostId } = await pairingHost();
     const current = crypto.randomUUID();

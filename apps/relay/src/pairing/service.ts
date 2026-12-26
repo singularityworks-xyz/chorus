@@ -115,7 +115,12 @@ export class RelayPairing {
     const host = await this.#verifiedHost(proof, "POST", "/v1/hosts/presence");
     await this.#consume(RELAY_RATE_POLICIES.presenceHost, proof.hostId);
     await this.#registry.transaction(async (client) => {
-      await this.#assertHostCurrent(client, proof.hostId, host.accountId);
+      const hostState = await this.#lockHost(
+        client,
+        proof.hostId,
+        host.accountId,
+        "presence"
+      );
       await this.#recordNonce(client, proof);
       const updated = await client.query(
         `UPDATE relay_hosts SET cloudflare_seen_at=CASE WHEN $2 THEN now() ELSE cloudflare_seen_at END,
@@ -125,6 +130,9 @@ export class RelayPairing {
       );
       if (updated.rowCount !== 1) {
         throw new RelayPairingError();
+      }
+      if (paused || hostState.paused) {
+        await this.#cancelActiveIntents(client, proof.hostId);
       }
     });
     return { accepted: true as const };
@@ -144,7 +152,7 @@ export class RelayPairing {
     );
 
     return await this.#registry.transaction(async (client) => {
-      await this.#assertHostCurrent(client, proof.hostId, host.accountId);
+      await this.#lockHost(client, proof.hostId, host.accountId);
       await this.#recordNonce(client, proof);
 
       const qrDigest = this.#digest("qr", payload.qrSecret);
@@ -187,10 +195,7 @@ export class RelayPairing {
          DELETE FROM relay_pairing_intents AS intent
          USING expired WHERE intent.intent_id=expired.intent_id`
       );
-      await client.query(
-        "UPDATE relay_pairing_intents SET state='cancelled' WHERE host_id=$1 AND state IN ('pending','claimed')",
-        [proof.hostId]
-      );
+      await this.#cancelActiveIntents(client, proof.hostId);
       const expiry = new Date(this.#now() + CONTINUATION_TTL_MS);
       const result = await client.query<{ expiresAt: Date }>(
         `INSERT INTO relay_pairing_intents
@@ -249,9 +254,10 @@ export class RelayPairing {
     );
     const candidate = await this.#registry.pool.query<{
       accountId: string;
+      hostId: string;
       intentId: string;
     }>(
-      `SELECT h.account_id AS "accountId",i.intent_id AS "intentId"
+      `SELECT h.account_id AS "accountId",h.host_id AS "hostId",i.intent_id AS "intentId"
        FROM relay_pairing_continuations c
        JOIN relay_pairing_intents i
          ON i.qr_digest=c.secret_digest OR i.manual_digest=c.secret_digest
@@ -285,6 +291,8 @@ export class RelayPairing {
       if (!secretDigest) {
         throw new RelayPairingError();
       }
+      // Lock the host before the intent, as pause and code replacement do.
+      await this.#lockHost(client, candidateRow.hostId, accountId);
       const found = await client.query(
         `SELECT h.account_id AS "accountId",h.hostname,i.claim_expires_at AS "claimExpiresAt",
                 i.claim_continuation_digest AS "claimContinuationDigest",
@@ -296,9 +304,14 @@ export class RelayPairing {
            AND ((i.state='pending' AND i.expires_at > now())
              OR (i.state='claimed' AND i.claim_expires_at > now())
              OR (i.state='complete' AND i.claim_continuation_digest=$2))
-           AND NOT h.revoked AND h.ready
-         FOR UPDATE OF i,h`,
-        [secretDigest, continuationDigest]
+           AND h.host_id=$3 AND i.intent_id=$4
+         FOR UPDATE OF i`,
+        [
+          secretDigest,
+          continuationDigest,
+          candidateRow.hostId,
+          candidateRow.intentId,
+        ]
       );
       const intent = pairingIntentRowSchema.safeParse(found.rows[0]);
       if (!intent.success || intent.data.accountId !== accountId) {
@@ -365,7 +378,7 @@ export class RelayPairing {
     const browserDigest = this.#digest("host-browser", payload.browserAttempt);
 
     return await this.#registry.transaction(async (client) => {
-      await this.#assertHostCurrent(client, proof.hostId, host.accountId);
+      await this.#lockHost(client, proof.hostId, host.accountId);
       await this.#recordNonce(client, proof);
       const result = await client.query<{ expiresAt: Date }>(
         `UPDATE relay_pairing_intents
@@ -430,7 +443,7 @@ export class RelayPairing {
     const handoffDigest = this.#digest("handoff", payload.handoff);
 
     return await this.#registry.transaction(async (client) => {
-      await this.#assertHostCurrent(client, proof.hostId, host.accountId);
+      await this.#lockHost(client, proof.hostId, host.accountId);
       await this.#recordNonce(client, proof);
       const result = await client.query(
         `UPDATE relay_pairing_intents
@@ -494,18 +507,29 @@ export class RelayPairing {
     return host.data;
   }
 
-  async #assertHostCurrent(
+  async #cancelActiveIntents(client: PoolClient, hostId: string) {
+    await client.query(
+      "UPDATE relay_pairing_intents SET state='cancelled' WHERE host_id=$1 AND state IN ('pending','claimed')",
+      [hostId]
+    );
+  }
+
+  async #lockHost(
     client: PoolClient,
     hostId: string,
-    accountId: string
-  ): Promise<void> {
-    const current = await client.query(
-      "SELECT 1 FROM relay_hosts WHERE host_id=$1 AND account_id=$2 AND ready AND NOT revoked FOR UPDATE",
+    accountId: string,
+    operation: "pairing" | "presence" = "pairing"
+  ) {
+    const current = await client.query<{ paused: boolean }>(
+      `SELECT cloudflare_status IS NOT DISTINCT FROM 'paused' AS paused FROM relay_hosts
+       WHERE host_id=$1 AND account_id=$2 AND ready AND NOT revoked FOR UPDATE`,
       [hostId, accountId]
     );
-    if (current.rowCount !== 1) {
+    const host = current.rows[0];
+    if (!host || (host.paused && operation !== "presence")) {
       throw new RelayPairingError();
     }
+    return host;
   }
 
   async #recordNonce(

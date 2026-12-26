@@ -175,19 +175,40 @@ export class HostEnrollmentClient {
     return this.#pairingDisplay(intent);
   }
 
+  #requireCurrentIntent(intentId: string) {
+    const intent = this.#vault.pairingIntent();
+    if (!intent?.confirmed || intent.intentId !== intentId) {
+      throw new RemoteConnectionError("relay_rejected");
+    }
+  }
+
   async verifyPairingHandoff(input: unknown) {
     const request = relayHostPairingHandoffSchema.parse(input);
     const result = relayHostPairingHandoffResultSchema.parse(
       await this.#hostPost("/v1/hosts/pairing/verify", request)
     );
-    if (!result.complete && result.expiresAt <= Date.now()) {
+    if (result.intentId !== request.intentId) {
       throw new RemoteConnectionError("relay_rejected");
+    }
+    // A pause can clear the local code while the relay is unreachable. Only
+    // completed receipts may be retried without a matching active intent.
+    if (!result.complete) {
+      this.#requireCurrentIntent(request.intentId);
+      if (result.expiresAt <= Date.now()) {
+        throw new RemoteConnectionError("relay_rejected");
+      }
     }
     return result;
   }
 
-  async completePairingHandoff(input: unknown): Promise<void> {
+  async completePairingHandoff(
+    input: unknown,
+    retryCompleted: boolean
+  ): Promise<void> {
     const request = relayHostPairingCompleteSchema.parse(input);
+    if (!retryCompleted) {
+      this.#requireCurrentIntent(request.intentId);
+    }
     relayHostPairingCompleteResultSchema.parse(
       await this.#hostPost("/v1/hosts/pairing/complete", request)
     );
@@ -242,6 +263,7 @@ export class HostEnrollmentClient {
         throw new RemoteConnectionError("enrollment_expired");
       }
       if (path === "/v1/hosts/presence" && response.status === 404) {
+        this.#vault.clearPairingIntent();
         throw new RemoteConnectionError("host_revoked");
       }
       throw new RemoteConnectionError("relay_rejected");
