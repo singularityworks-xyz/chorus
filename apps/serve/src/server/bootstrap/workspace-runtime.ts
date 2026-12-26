@@ -1,6 +1,7 @@
 import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { findTaskInColumns } from "@chorus/contracts";
 import type { Logger } from "@chorus/logger";
 import type { OpenCodeBridge } from "../../bridge/opencode/bridge";
 import type { ServerConfig } from "../../config";
@@ -59,25 +60,35 @@ export async function createWorkspaceRuntime({
     await workspaceStore.load();
   }
 
-  bridge.setRecoverySessionProvider((directory) =>
-    workspaceStore
-      .getSnapshot()
-      .boards.filter(
-        (board) =>
-          (board.repo.worktree ?? board.repo.directory) === directory &&
-          board.session.currentTaskId !== undefined &&
-          (board.session.state === "active" ||
-            Object.values(board.columns)
-              .flat()
-              .some(
-                (task) =>
-                  (task.pendingApprovals?.length ?? 0) > 0 ||
-                  task.pendingApproval !== undefined
-              ))
-      )
-      .flatMap((board) =>
-        board.session.sessionId ? [board.session.sessionId] : []
-      )
+  bridge.setRecoverySessionProvider(
+    (directory) =>
+      workspaceStore
+        .getSnapshot()
+        .boards.filter(
+          (board) =>
+            (board.repo.worktree ?? board.repo.directory) === directory &&
+            board.session.currentTaskId !== undefined &&
+            (board.session.state === "active" ||
+              Object.values(board.columns)
+                .flat()
+                .some(
+                  (task) =>
+                    (task.pendingApprovals?.length ?? 0) > 0 ||
+                    task.pendingApproval !== undefined
+                ))
+        )
+        .flatMap((board) =>
+          board.session.sessionId ? [board.session.sessionId] : []
+        ),
+    (sessionID) => {
+      const board = workspaceStore.getBoardBySessionId(sessionID);
+      const taskID = board?.session.currentTaskId;
+      return Boolean(
+        board &&
+          taskID &&
+          findTaskInColumns(board.columns, taskID)?.reviewApproved
+      );
+    }
   );
 
   logger.info("workspace-ready", {

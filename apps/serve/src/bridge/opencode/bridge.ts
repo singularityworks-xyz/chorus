@@ -47,6 +47,7 @@ export class OpenCodeBridge {
     string,
     { activity: string; directory: string; sessionID: string }
   >();
+  #expectsBuild: (sessionID: string) => boolean = () => false;
   #recoverySessions: (directory: string) => string[] = () => [];
   readonly #startTime: number;
   readonly #logger = createLogger(
@@ -82,6 +83,7 @@ export class OpenCodeBridge {
         this.#trackSession(event, target);
         await this.#broadcastAndWait(event);
       },
+      expectsBuild: (sessionID) => this.#expectsBuild(sessionID),
       recoverySessionIds: (target) => this.#recoverySessions(target),
     });
     this.#engineProvider?.setEvictionHandler((evictedDirectory) => {
@@ -107,7 +109,11 @@ export class OpenCodeBridge {
     };
   }
 
-  setRecoverySessionProvider(provider: (directory: string) => string[]): void {
+  setRecoverySessionProvider(
+    provider: (directory: string) => string[],
+    expectsBuild: (sessionID: string) => boolean = () => false
+  ): void {
+    this.#expectsBuild = expectsBuild;
     this.#recoverySessions = provider;
   }
 

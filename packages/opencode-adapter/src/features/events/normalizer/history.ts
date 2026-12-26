@@ -83,6 +83,7 @@ export function normalizeSessionRecovery(
 ) {
   // A board may reuse the same session for planning, implementation and retries.
   let parentID: string | undefined;
+  let promptAgent: string | undefined;
   const turn: SessionMessageWithParts[] = [];
   for (const message of messages) {
     const { info } = message;
@@ -91,6 +92,7 @@ export function normalizeSessionRecovery(
     }
     if (info.role === "user") {
       parentID = info.id;
+      promptAgent = info.agent;
       turn.length = 0;
     } else if (!parentID || info.parentID === parentID) {
       turn.push(message);
@@ -98,6 +100,7 @@ export function normalizeSessionRecovery(
   }
   return {
     sessionID,
+    promptAgent,
     completed: hasCompletedAnswer(turn.at(-1)),
     events: normalizeSessionHistory(sessionID, turn, scope),
   };
