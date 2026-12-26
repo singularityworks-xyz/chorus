@@ -247,6 +247,69 @@ test.describe("client sync", () => {
     await expectBoardPresent(page, title);
   });
 
+  test("revoking a paired browser clears its live board and stored snapshot", {
+    tag: "@pairing",
+  }, async ({ browser, page }) => {
+    const owner = await browser.newContext();
+    try {
+      const host = await owner.newPage();
+      await signIn(host);
+      await waitForSyncLive(host);
+      const title = uniqueTitle("Private board");
+      await createBoard(host, title);
+      await expectBoardPresent(host, title);
+
+      const settings = host.getByRole("button", {
+        name: "Settings",
+        exact: true,
+      });
+      await settings.click();
+      const devices = host.getByRole("tab", { name: "Devices" });
+      await devices.click();
+      await host.getByRole("button", { name: "Generate device code" }).click();
+      const code = host
+        .getByRole("region", { name: "Device access" })
+        .locator("code");
+      await expect(code).toBeVisible();
+      await page.goto("/login");
+      await page
+        .getByLabel("Device code or server access token")
+        .fill(await code.innerText());
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expectBoardPresent(page, title);
+      await waitForSyncLive(page);
+
+      await host.getByRole("button", { name: "Close settings" }).click();
+      await settings.click();
+      await devices.click();
+      const paired = host.getByRole("region", { name: "Paired devices" });
+      const disconnect = paired.getByRole("button", {
+        name: "Disconnect",
+        exact: true,
+      });
+      await disconnect.click();
+      await paired.getByRole("button", { name: "Cancel" }).click();
+      await expectBoardPresent(page, title);
+      await disconnect.click();
+      await paired.getByRole("button", { name: "Disconnect device" }).click();
+      await expect(disconnect).toHaveCount(0);
+      await expect(page).toHaveURL((url) => url.pathname === "/login", {
+        timeout: 15_000,
+      });
+      await expect(page.locator("[data-board-title]")).toHaveCount(0);
+      expect(
+        await page.evaluate(() => localStorage.getItem("chorus:snapshot"))
+      ).toBeNull();
+      expect((await page.request.get("/api/auth/devices")).status()).toBe(401);
+      await page.goto("/");
+      await expect(page).toHaveURL((url) => url.pathname === "/login");
+      await expectBoardPresent(host, title);
+      expect((await host.request.get("/api/auth/devices")).ok()).toBe(true);
+    } finally {
+      await owner.close();
+    }
+  });
+
   test("the phone layout replaces the canvas with a lane list", async ({
     page,
   }) => {
