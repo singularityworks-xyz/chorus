@@ -5,7 +5,8 @@ import type { validateProviderApiKey } from "./api-key-validator";
 import { ProviderService } from "./service";
 
 function createService(
-  validation: Awaited<ReturnType<typeof validateProviderApiKey>> = "valid"
+  validation: Awaited<ReturnType<typeof validateProviderApiKey>> = "valid",
+  savedKey?: string
 ) {
   const writes: string[] = [];
   let globalConfig: { provider?: Record<string, unknown> } = {
@@ -97,6 +98,12 @@ function createService(
   });
   const service = new ProviderService({
     defaultDirectory: "/host-default",
+    credentialStore: {
+      listCredentials: async () => ({
+        credentials: savedKey ? [{ id: "sample-gateway", type: "api" }] : [],
+      }),
+      readApiKey: async () => savedKey ?? null,
+    },
     engine,
     validateApiKey,
   });
@@ -274,4 +281,43 @@ test("global provider setup updates one shared config without a board directory"
     anthropic: {},
   });
   expect(fixture.values().configuredDirectory).toBeUndefined();
+});
+
+test.each([
+  ["other-key", "conflict"],
+  ["sample", "configured"],
+] as const)("protects a stored credential without a provider config when retrying with %s", async (apiKey, expected) => {
+  using server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      return request.headers.get("authorization") === `Bearer ${apiKey}`
+        ? Response.json({ data: [{ id: "model" }] })
+        : new Response(null, { status: 401 });
+    },
+  });
+  const fixture = createService("valid", "sample");
+  const result = await fixture.service.configureCustomProvider({
+    apiKey,
+    baseURL: server.url.origin,
+    models: [{ id: "model", name: "Model" }],
+    name: "Gateway",
+    providerID: "sample-gateway",
+  });
+  expect(result.kind).toBe(expected);
+  expect(fixture.writes).toEqual(
+    expected === "configured" ? ["configure"] : []
+  );
+});
+
+test("allows a custom provider without an API key", async () => {
+  const fixture = createService();
+  const result = await fixture.service.configureCustomProvider({
+    baseURL: "http://localhost:11434/v1",
+    models: [{ id: "model", name: "Model" }],
+    name: "Local",
+    providerID: "sample-gateway",
+  });
+  expect(result.kind).toBe("configured");
+  expect(fixture.writes).toEqual(["configure"]);
 });

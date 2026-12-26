@@ -3,6 +3,7 @@ import { getApiKeyTarget } from "./api-key-targets";
 import {
   apiKeyValidationMayUseModel,
   hasApiKeyVerifier,
+  validateCustomProviderApiKey,
   validateProviderApiKey,
 } from "./api-key-validator";
 import { catalogApiKeyTargets } from "./catalog-api-key-targets.generated";
@@ -219,4 +220,35 @@ test("covers the eligible stock catalog with fixed, public HTTPS destinations", 
   }
   expect(apiKeyValidationMayUseModel("deepseek")).toBe(true);
   expect(apiKeyValidationMayUseModel("anthropic")).toBe(false);
+});
+
+test.each([
+  ["public", "unavailable"],
+  ["protected", "valid"],
+  ["denied", "invalid"],
+  ["redirect", "unavailable"],
+] as const)("checks custom keys against a %s model catalog without inference", async (mode, expected) => {
+  const requests: string[] = [];
+  using server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      requests.push(`${request.method} ${new URL(request.url).pathname}`);
+      if (mode === "redirect") {
+        return Response.redirect(new URL("/other", request.url).href);
+      }
+      if (
+        mode === "public" ||
+        (mode === "protected" &&
+          request.headers.get("authorization") === "Bearer sample")
+      ) {
+        return Response.json(modelList);
+      }
+      return new Response(null, { status: 401 });
+    },
+  });
+  expect(
+    await validateCustomProviderApiKey(`${server.url.origin}/v1`, "sample")
+  ).toBe(expected);
+  expect(requests).toEqual(["GET /v1/models", "GET /v1/models"]);
 });
