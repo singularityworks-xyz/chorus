@@ -110,9 +110,11 @@ export class RelayEnrollment {
       await client.query(
         `DELETE FROM relay_enrollments AS e WHERE expires_at < now()
          AND status <> 'provisioning'
+         AND (status NOT IN ('complete','cancelled') OR host_id=$1)
          AND NOT (status='approved' AND EXISTS (
            SELECT 1 FROM relay_hosts h WHERE h.host_id=e.host_id AND h.ingress_provider='cloudflare'
-         ))`
+         ))`,
+        [request.hostId]
       );
       await client.query(
         `DELETE FROM relay_enrollments WHERE host_id=$1 AND provisioning_failed
@@ -120,7 +122,7 @@ export class RelayEnrollment {
         [request.hostId]
       );
       const pending = await client.query<{ count: number }>(
-        "SELECT count(*)::int AS count FROM relay_enrollments"
+        "SELECT count(*)::int AS count FROM relay_enrollments WHERE status IN ('pending','provisioning','approved')"
       );
       if ((pending.rows[0]?.count ?? 0) >= this.#config.maxPendingEnrollments) {
         throw new RelayRegistryError("capacity");
@@ -151,6 +153,18 @@ export class RelayEnrollment {
       expiresAt: expiresAt.getTime(),
       verificationUrl: `${this.#config.accountOrigin}/enroll/${enrollmentId}`,
     };
+  }
+
+  async pruneExpiredReceipts() {
+    await this.#registry.pool.query(
+      `WITH expired AS (
+         SELECT enrollment_id FROM relay_enrollments
+         WHERE status IN ('complete','cancelled') AND expires_at <= now()
+         ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED
+       )
+       DELETE FROM relay_enrollments e USING expired
+       WHERE e.enrollment_id = expired.enrollment_id`
+    );
   }
 
   async describe(enrollmentId: string) {
