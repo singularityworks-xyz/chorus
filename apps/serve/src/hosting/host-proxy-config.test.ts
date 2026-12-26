@@ -15,6 +15,7 @@ describe("user host TLS endpoint", () => {
   test("isolates listeners, local bootstrap, origins, certificates, and relay probes", () => {
     const text = createHostProxyConfig(options);
     expect(text).toContain("admin off");
+    expect(text).toContain("order respond before redir");
     expect(text).toContain("default_bind 127.0.0.1");
     expect(text).toContain("http://h-test.hosts.example.com");
     expect(text).toContain("https://h-test.hosts.example.com");
@@ -62,10 +63,12 @@ describe("user host TLS endpoint", () => {
     expect(text).toContain("http://h-test.hosts.example.com {");
     expect(text).not.toContain("https://h-test.hosts.example.com {");
     expect(text).not.toContain("issuer acme");
-    expect(text).toContain('Cache-Control "no-store"');
+    expect(text).toContain("@dynamic not path /_next/static/*");
+    expect(text).toContain('header @dynamic >Cache-Control "no-store"');
     expect(text).toContain(
-      'header @immutable_assets Cache-Control "public, max-age=31536000, immutable"'
+      "@wrong_authority not header Host h-test.hosts.example.com"
     );
+    expect(text).toContain("respond @wrong_authority 421");
     expect(text).toContain("@serve path /ws /auth/* /voice/*");
     expect(text).not.toContain("@serve path /ws /auth/* /voice/* /health");
   });

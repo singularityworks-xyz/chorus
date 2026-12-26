@@ -42,8 +42,13 @@ export function createHostProxyConfig(options: {
   const siteAddress = cloudflareManaged
     ? `http://${options.hostname}`
     : `https://${options.hostname}`;
-  const frpHttpSite = cloudflareManaged
-    ? ""
+  const fallbackSite = cloudflareManaged
+    ? `http:// {
+  bind 127.0.0.1
+  respond 421
+}
+
+`
     : `http://${options.hostname} {
   bind 127.0.0.1
   respond 404
@@ -68,6 +73,8 @@ export function createHostProxyConfig(options: {
     : `header_up -${REMOTE_INGRESS_HEADER}`;
   return `{
   admin off
+  # Enforce denials before redirects and terminal proxy handles.
+  order respond before redir
   persist_config off
   grace_period 2s
   http_port ${options.acmePort}
@@ -81,23 +88,25 @@ export function createHostProxyConfig(options: {
   }
 }
 
-${frpHttpSite}${siteAddress} {
+${fallbackSite}${siteAddress} {
   bind 127.0.0.1
 ${tlsIssuer}  header {
-${cloudflareManaged ? '    Cache-Control "no-store"\n' : ""}    Strict-Transport-Security "max-age=31536000"
+    Strict-Transport-Security "max-age=31536000"
     X-Content-Type-Options nosniff
     Referrer-Policy no-referrer
     -Server
   }
 ${
   cloudflareManaged
-    ? `  @immutable_assets path /_next/static/*
-  header @immutable_assets Cache-Control "public, max-age=31536000, immutable"
-  @blocked_managed_routes path /auth/login /api/auth/login /hosting/remote* /api/hosting/remote* /health
+    ? `  @dynamic not path /_next/static/*
+  header @dynamic >Cache-Control "no-store"
+  @wrong_authority not header Host ${options.hostname}
+  respond @wrong_authority 421
+  @blocked_managed_routes path /auth/login /api/auth/login /hosting/remote* /api/hosting/remote* /health /auth/login/* /api/auth/login/* /health/*
   respond @blocked_managed_routes 404
   @remote_sign_in {
     method GET HEAD
-    path /login
+    path /login /login/
   }
   redir @remote_sign_in ${JSON.stringify(pairingUrl?.href)} 302
 `
