@@ -128,6 +128,18 @@ describe("remote browser pairing routes", () => {
         ? registry.verify(sessionCookie.slice("v2.".length))
         : null;
       expect(session?.deviceId).toBe(completions[0]);
+
+      const replays = await Promise.all([
+        app.handle(pairingRequest(cookie, intentId)),
+        app.handle(pairingRequest(cookie, intentId)),
+      ]);
+      for (const response of replays) {
+        expect(response.status).toBe(200);
+        expect(
+          response.headers.get("set-cookie")?.match(SESSION_COOKIE_PATTERN)?.[1]
+        ).toBe(sessionCookie);
+      }
+      expect(registry.list()).toHaveLength(10);
     } finally {
       await store.close();
       if (resolve(root).startsWith(`${resolve(tmpdir())}${sep}`)) {

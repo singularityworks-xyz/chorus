@@ -388,7 +388,7 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     expect((await third.describe(next.enrollmentId)).status).toBe("approved");
   }, 20_000);
 
-  test("claims a pairing code once and binds handoff retries to the same host browser", async () => {
+  test("races QR and manual claims and binds retries to the winning browser and device", async () => {
     const { registry, config, owner } = database();
     const account = await owner();
     const stranger = await owner();
@@ -446,17 +446,33 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
       hostRequest("/v1/hosts/pairing", { intentId, manualCode, qrSecret })
     );
     expect(intent.expiresAt).toBeGreaterThan(Date.now());
-    const continuation = await pairing.createContinuation(
+    const manual = await pairing.createContinuation(
       { method: "manual", code: manualCode.toLowerCase().replace("-", " ") },
       "127.0.0.1"
     );
     await expect(
-      pairing.claim({ continuation: continuation.continuation }, stranger.id)
+      pairing.claim({ continuation: manual.continuation }, stranger.id)
     ).rejects.toThrow("invalid");
-    const claim = await pairing.claim(
-      { continuation: continuation.continuation },
-      account.id
+    const qr = await pairing.createContinuation(
+      { method: "qr", secret: qrSecret },
+      "127.0.0.1"
     );
+    const claims = await Promise.allSettled(
+      [manual, qr].map(async ({ continuation }) => ({
+        continuation,
+        claim: await pairing.claim({ continuation }, account.id),
+      }))
+    );
+    const successes = claims.filter((result) => result.status === "fulfilled");
+    const failures = claims.filter((result) => result.status === "rejected");
+    expect(successes).toHaveLength(1);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.reason).toMatchObject({ code: "invalid" });
+    const winner = successes[0]?.value;
+    if (!winner) {
+      throw new Error("Neither browser claimed the pairing intent");
+    }
+    const { claim, continuation } = winner;
     expect(claim).toMatchObject({ hostId, label: "VPS" });
     expect(new URL(claim.handoffUrl).hostname).toBe(
       `h-${hostId.replaceAll("-", "")}.${config.hostsDomain}`
@@ -491,10 +507,15 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
         hostRequest("/v1/hosts/pairing/verify", handoffPayload)
       )
     ).toMatchObject({ complete: true, intentId });
-    const retriedClaim = await pairing.claim(
-      { continuation: continuation.continuation },
-      account.id
-    );
+    await expect(
+      pairing.completeHandoff(
+        hostRequest("/v1/hosts/pairing/complete", {
+          ...completePayload,
+          deviceId: randomBytes(16).toString("hex"),
+        })
+      )
+    ).rejects.toThrow("invalid");
+    const retriedClaim = await pairing.claim({ continuation }, account.id);
     expect(retriedClaim).toMatchObject({
       complete: true,
       handoff: claim.handoff,
@@ -513,7 +534,12 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
       pairing.verifyHandoff(
         hostRequest("/v1/hosts/pairing/verify", handoffPayload)
       )
-    ).rejects.toThrow();
+    ).rejects.toThrow("invalid");
+    await expect(
+      pairing.completeHandoff(
+        hostRequest("/v1/hosts/pairing/complete", completePayload)
+      )
+    ).rejects.toThrow("invalid");
   }, 20_000);
 
   test("delivers a real PostgreSQL-backed machine grant once and rejects replay after revocation", async () => {
