@@ -6,6 +6,7 @@ import type {
 } from "./policies";
 
 export class SharedRelayRateLimiter {
+  readonly #pending = new Map<string, Promise<RelayRateDecision>>();
   readonly #store: RelayRateBucketStore;
   readonly #secret: string;
 
@@ -29,6 +30,19 @@ export class SharedRelayRateLimiter {
       .update("\0")
       .update(principal)
       .digest("hex");
-    return this.#store.consume(key, policy);
+    // Allow one in-flight spend per policy and principal on this worker.
+    // Each grant spends a real token. A denial covers only the waiting burst.
+    const previous = this.#pending.get(key);
+    const spend = () => this.#store.consume(key, policy);
+    const decision = previous
+      ? previous.then((prior) => (prior.allowed ? spend() : prior))
+      : spend();
+    const pending = decision.finally(() => {
+      if (this.#pending.get(key) === pending) {
+        this.#pending.delete(key);
+      }
+    });
+    this.#pending.set(key, pending);
+    return pending;
   }
 }

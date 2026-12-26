@@ -60,3 +60,85 @@ describe("shared relay rate limits", () => {
     ).toThrow("invalid rate limit principal");
   });
 });
+
+test("a burst shares denials but never grants or unrelated account work", async () => {
+  const first = Promise.withResolvers<RelayRateDecision>();
+  const allowed = { allowed: true, retryAfterSeconds: 0 };
+  const denied = { allowed: false, retryAfterSeconds: 50 };
+  const calls: string[] = [];
+  let exhausted = true;
+  const limiter = new SharedRelayRateLimiter(
+    {
+      consume(key) {
+        calls.push(key);
+        if (calls.length === 1) {
+          return first.promise;
+        }
+        return Promise.resolve(
+          key === calls[0] && exhausted ? denied : allowed
+        );
+      },
+    },
+    "s".repeat(32)
+  );
+  const policy = RELAY_RATE_POLICIES.pairingClaimAccount;
+  const burst = Array.from({ length: 100 }, () =>
+    limiter.consume(policy, "busy")
+  );
+  expect(await limiter.consume(policy, "other")).toEqual(allowed);
+  expect(calls).toHaveLength(2);
+  first.resolve(allowed);
+  const results = await Promise.all(burst);
+  expect(results[0]).toEqual(allowed);
+  expect(results.slice(1)).toEqual(new Array(99).fill(denied));
+  expect(calls).toHaveLength(3);
+  exhausted = false;
+  expect(await limiter.consume(policy, "busy")).toEqual(allowed);
+  expect(calls).toHaveLength(4);
+});
+
+test("a failed budget check does not poison the next request", async () => {
+  let failed = false;
+  const limiter = new SharedRelayRateLimiter(
+    {
+      consume() {
+        if (!failed) {
+          failed = true;
+          return Promise.reject(new Error("database unavailable"));
+        }
+        return Promise.resolve({ allowed: true, retryAfterSeconds: 0 });
+      },
+    },
+    "s".repeat(32)
+  );
+  const check = () =>
+    limiter.consume(RELAY_RATE_POLICIES.pairingClaimAccount, "owner");
+  await expect(check()).rejects.toThrow("database unavailable");
+  expect((await check()).allowed).toBe(true);
+});
+
+test("a blocked policy cannot delay another policy for the same owner", async () => {
+  const blocked = Promise.withResolvers<RelayRateDecision>();
+  const limiter = new SharedRelayRateLimiter(
+    {
+      consume(_key, policy) {
+        if (policy === RELAY_RATE_POLICIES.hostApprovalAccount) {
+          return blocked.promise;
+        }
+        return Promise.resolve({ allowed: true, retryAfterSeconds: 0 });
+      },
+    },
+    "s".repeat(32)
+  );
+  const approval = limiter.consume(
+    RELAY_RATE_POLICIES.hostApprovalAccount,
+    "owner"
+  );
+  const removal = await limiter.consume(
+    RELAY_RATE_POLICIES.hostRemovalAccount,
+    "owner"
+  );
+  expect(removal.allowed).toBe(true);
+  blocked.resolve({ allowed: false, retryAfterSeconds: 300 });
+  expect((await approval).allowed).toBe(false);
+});
