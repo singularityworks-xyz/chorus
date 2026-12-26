@@ -24,12 +24,14 @@ export function useKanbanCardActions({
   sessionId?: string | undefined;
 }): KanbanCardActions {
   const [localColumns, setLocalColumns] = useState<Columns>(columns);
-  const { reorderBoardTask } = useWorkspace();
+  const { reorderBoardTask, resyncWorkspace, sessionStatus } = useWorkspace();
   const actionState = useTaskActionState(columns, localColumns);
   const approvalActions = useTaskApprovalActions({
     boardId,
     columns: localColumns,
     inFlightTaskActionRef: actionState.inFlightTaskActionRef,
+    approvalsReady: sessionStatus === "live",
+    resyncWorkspace,
     sessionId,
     setTaskActionState: actionState.setTaskActionState,
   });

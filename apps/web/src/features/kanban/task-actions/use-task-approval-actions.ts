@@ -12,20 +12,27 @@ import { taskActionErrorMessage } from "./errors";
 import type { SetTaskActionState } from "./types";
 
 export function useTaskApprovalActions({
+  approvalsReady,
   boardId,
   columns,
   inFlightTaskActionRef,
+  resyncWorkspace,
   sessionId,
   setTaskActionState,
 }: {
+  approvalsReady: boolean;
   boardId: string;
   columns: Columns;
+  resyncWorkspace: () => void;
   inFlightTaskActionRef: { current: Set<string> };
   sessionId?: string | undefined;
   setTaskActionState: SetTaskActionState;
 }) {
   const handleApprove = useCallback(
     async (taskId: string, plan: string, answers: string[]) => {
+      if (!approvalsReady) {
+        return;
+      }
       const task = (columns.approve ?? []).find(
         (candidate: Task) => candidate.id === taskId
       );
@@ -74,9 +81,10 @@ export function useTaskApprovalActions({
           taskId,
         });
       } catch (error) {
+        resyncWorkspace();
         const message = taskActionErrorMessage(
           error,
-          "Could not approve this task. Try again."
+          "Could not verify the approval. Checking the latest board state."
         );
         setTaskActionState(taskId, { error: message });
         posthog.capture("kanban_review_approve_error", {
@@ -89,11 +97,22 @@ export function useTaskApprovalActions({
         inFlightTaskActionRef.current.delete(taskId);
       }
     },
-    [boardId, columns, inFlightTaskActionRef, sessionId, setTaskActionState]
+    [
+      approvalsReady,
+      boardId,
+      columns,
+      inFlightTaskActionRef,
+      resyncWorkspace,
+      sessionId,
+      setTaskActionState,
+    ]
   );
 
   const handleReject = useCallback(
     async (taskId: string) => {
+      if (!approvalsReady) {
+        return;
+      }
       const task = (columns.approve ?? []).find(
         (candidate: Task) => candidate.id === taskId
       );
@@ -131,9 +150,10 @@ export function useTaskApprovalActions({
           message: "Request accepted. Waiting for the board to update…",
         });
       } catch (error) {
+        resyncWorkspace();
         const message = taskActionErrorMessage(
           error,
-          "Could not reject this task. Try again."
+          "Could not verify the rejection. Checking the latest board state."
         );
         setTaskActionState(taskId, { error: message });
         posthog.capture("kanban_review_reject_error", {
@@ -146,7 +166,15 @@ export function useTaskApprovalActions({
         inFlightTaskActionRef.current.delete(taskId);
       }
     },
-    [boardId, columns, inFlightTaskActionRef, sessionId, setTaskActionState]
+    [
+      approvalsReady,
+      boardId,
+      columns,
+      inFlightTaskActionRef,
+      resyncWorkspace,
+      sessionId,
+      setTaskActionState,
+    ]
   );
 
   return { handleApprove, handleReject };

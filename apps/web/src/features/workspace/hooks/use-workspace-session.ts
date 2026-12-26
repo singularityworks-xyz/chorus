@@ -47,6 +47,7 @@ export function useWorkspaceSession() {
     hydrated,
     lastSeq,
     reportUnauthorized: reportSyncUnauthorized,
+    resync: resyncWorkspace,
     status,
   } = useChorusSync({
     onAuthExpired: () => setAuthExpired(true),
@@ -60,6 +61,10 @@ export function useWorkspaceSession() {
       });
     },
     onSnapshot: applySnapshot,
+    onWorkspaceInvalidated: () => {
+      revisionRef.current = 0;
+      dispatch({ type: "server/reset" });
+    },
   });
 
   useEffect(() => {
@@ -103,6 +108,7 @@ export function useWorkspaceSession() {
     hydrated,
     lastSeq,
     reportUnauthorized,
+    resyncWorkspace,
     revisionRef,
     state,
     status,

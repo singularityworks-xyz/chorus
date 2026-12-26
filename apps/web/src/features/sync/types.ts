@@ -29,6 +29,7 @@ export interface ChorusSyncSocket {
 export interface ChorusSyncDeps {
   cancel?: (handle: unknown) => void;
   createSocket: (url: string) => ChorusSyncSocket;
+  now?: () => number;
   prepareSocketUrl?: (baseUrl: string) => Promise<string>;
   random?: () => number;
   schedule?: (fn: () => void, delayMs: number) => unknown;
@@ -43,4 +44,5 @@ export interface ChorusSyncOptions {
   onRestoredSnapshot?: (snapshot: VersionedSnapshot, seq: number) => void;
   onSnapshot?: (snapshot: VersionedSnapshot, seq: number) => void;
   onStatus?: (status: ChorusSyncStatus) => void;
+  onWorkspaceInvalidated?: () => void;
 }
