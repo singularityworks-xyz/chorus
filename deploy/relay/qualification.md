@@ -50,6 +50,40 @@ The operator login could inspect the zone but the DNS record read returned
 HTTP 403. These two samples show connector transport only. End-to-end HTTPS,
 stable URL recovery and a reachability p95 remain unmeasured.
 
+## Isolating shared rate decisions
+
+At `4f05106`, each worker spends one database token at a time for an
+account and policy. Concurrent requests for that bucket share a denial
+only while they are waiting. New traffic checks PostgreSQL again. A busy
+account cannot occupy the entire connection pool with one rate key.
+The full suite passed 1,388 tests with seven optional voice skips. The
+separate PostgreSQL command passed 30 tests with no skips. Type checks,
+lint, the production build and both Caddy gateway modes passed.
+
+These are fresh, sequential runs on a local PostgreSQL 17.11 container,
+using the operator commands above and 30 new schemas per run. Each row
+covers 3,000 approval attempts, 3,000 rate decisions and 1,500 pairings.
+No operations failed. The retry runs simulate 100 ms of provider delay.
+
+| Candidate and load | Approval p95 | Rate decision p95 | Rate rounds over 50 ms | Pairing p95 |
+| --- | ---: | ---: | ---: | ---: |
+| `958dcf8` retries | 32.52 ms | 46.90 ms | 2/30 | 100.83 ms |
+| `4f05106` retries | 35.17 ms | 38.48 ms | 0/30 | 169.15 ms |
+| `4f05106` distinct owners | 55.93 ms | 14.37 ms | 0/30 | 144.43 ms |
+
+The new runs meet all three pooled latency budgets. Pairing took longer
+on the second retry run. Machine load varied across runs, so compare these
+measurements with the earlier slower results below and repeat them on staging.
+
+A separate paced comparison alternated the before and after order over
+30 pairs on the same 16 open connections. Each burst mixed 50 requests
+to one account with 50 requests to distinct accounts. Both versions
+granted exactly 56 requests each time. Connection checkouts fell from
+100 to 58 per burst. Median burst p95 fell from 56.33 ms to 40.39 ms
+and improved in 25 pairs. The number of bursts at or above 50 ms fell
+from 20 to three. This stress check measured only the rate limiter.
+A strict per-burst guarantee remains unproven.
+
 ## Database and workload baseline
 
 At `5529f9a`, the PostgreSQL CI command passed three times with 75 tests,
@@ -162,8 +196,19 @@ board performance.
 
 ## One-hour WebSocket soak
 
-The run started at 10:24:12 UTC at `823e63e`. Record its final duration,
-percentiles and resource observations separately in the release evidence.
+The run started at 10:24:12 UTC at `823e63e` and finished in 3,600.003 s.
+It predates the later admission, pairing and rate changes. The process
+exited successfully with 180,000 scheduled moves and 1,200 offline moves.
+All 60 reconnect samples and the final snapshot had 200 matching clients,
+no dropped frames and no pending work. Median resident memory was 88.11 MiB
+for the first ten samples and 85.98 MiB for the last ten. The sampled peak
+was 104.03 MiB.
+
+| Observation | Samples | p95 | Maximum |
+| --- | ---: | ---: | ---: |
+| Client application | 361,200 | 2 ms | 1,213 ms |
+| Cursor recovery | 1,200 | 25 ms | 48 ms |
+
 The harness uses 100 independent SQLite
 workspace stores, production WebSocket handlers and 200 authenticated Bun
 clients in one process on loopback. It schedules 50 moves per second across
