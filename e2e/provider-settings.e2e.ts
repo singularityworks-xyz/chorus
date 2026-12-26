@@ -1,5 +1,6 @@
 import type { OpencodeProviderStatus } from "@chorus/contracts";
 import { expect } from "@playwright/test";
+import { openProviders } from "./provider-fixture";
 import { signIn, test } from "./workspace-fixture";
 
 const PROVIDERS_ROUTE = /\/api\/providers(?:\?.*)?$/;
@@ -97,8 +98,7 @@ test("searches providers and manages API keys from Settings", async ({
   });
 
   await signIn(page);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "Provider settings" });
+  const settings = await openProviders(page);
   const search = settings.getByRole("searchbox", { name: "Search providers" });
   const openAI = page.getByRole("button", { name: OPENAI_ROW });
   const claude = page.getByRole("button", { name: CLAUDE_ROW });
@@ -151,18 +151,21 @@ test("searches providers and manages API keys from Settings", async ({
   await expect(
     page.getByText("This provider needs additional setup in OpenCode.")
   ).toBeVisible();
-  await settings.getByRole("button", { name: "Voice & Speech" }).click();
-  await expect(
-    page.getByRole("dialog", { name: "Voice & Speech" })
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Devices" }).click();
-  await expect(
-    page.getByRole("dialog", { name: "Device access" })
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Providers", exact: true }).click();
+  for (const name of [
+    "Voice & Speech",
+    "Workspace",
+    "Notifications",
+    "Devices",
+    "Models & Providers",
+  ]) {
+    await settings.getByRole("tab", { name, exact: true }).click();
+    await expect(
+      settings.getByRole("tabpanel", { name, exact: true })
+    ).toBeVisible();
+  }
   await expect(search).toBeVisible();
-  await page.mouse.click(2, 2);
-  await expect(search).toBeHidden();
+  await settings.getByRole("button", { name: "Close settings" }).click();
+  await expect(settings).toBeHidden();
 });
 
 for (const method of oauthMethods) {
@@ -271,8 +274,7 @@ for (const method of oauthMethods) {
     });
 
     await signIn(page);
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    const settings = page.getByRole("dialog", { name: "Provider settings" });
+    const settings = await openProviders(page);
     const provider = settings.getByRole("button", { name: OAUTH_ROW });
     await provider.click();
     const keyInput = settings.getByLabel("API key", { exact: true });
