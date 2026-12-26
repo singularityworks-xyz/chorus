@@ -1,5 +1,6 @@
 // biome-ignore lint/performance/noBarrelFile: package entry point from package.json `exports` — both apps import `@chorus/contracts` as one specifier by design.
 export * from "./auth/contracts";
+export * from "./auth/local-origin";
 export * from "./hosting/contracts";
 export * from "./hosting/transfer/checkpoint";
 export * from "./hosting/transfer/repository";
@@ -21,5 +22,6 @@ export * from "./workspace/base/tasks";
 export * from "./workspace/events";
 export * from "./workspace/mutation-map";
 export * from "./workspace/projector";
+export { mergeAgentStep } from "./workspace/projector/run-state";
 export { findTaskInColumns } from "./workspace/projector/task-state";
 export * from "./workspace/protocol";

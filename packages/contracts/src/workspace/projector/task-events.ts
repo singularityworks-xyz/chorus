@@ -5,6 +5,7 @@ import {
   ensureRun,
   formatElapsed,
   upsertStep,
+  withExistingRun,
   withRun,
 } from "./run-state";
 import {
@@ -15,6 +16,15 @@ import {
   withColumns,
   withTaskUpdated,
 } from "./task-state";
+
+function startCard(board: WorkspaceBoard, taskId: string): WorkspaceBoard {
+  // Recovery can replay a busy session before its outstanding requests.
+  const waiting = board.columns.approve?.find((task) => task.id === taskId);
+  if (waiting?.pendingApproval || waiting?.pendingApprovals?.length) {
+    return board;
+  }
+  return withColumns(board, moveCard(board.columns, taskId, "in_progress"));
+}
 
 export function applyCardEvent(
   board: WorkspaceBoard,
@@ -52,14 +62,7 @@ export function applyCardEvent(
     }
 
     case "card.started":
-      return withColumns(
-        board,
-        withTaskUpdated(
-          moveCard(board.columns, event.taskId, "in_progress"),
-          event.taskId,
-          (task) => task
-        )
-      );
+      return startCard(board, event.taskId);
 
     case "card.moved":
       return withColumns(
@@ -233,6 +236,22 @@ export function applyCardEvent(
     }
 
     case "step.upserted":
+      if (event.recovered) {
+        return withExistingRun(board, event.taskId, (run) => {
+          if (!run.steps.some((step) => step.id === event.step.id)) {
+            return run;
+          }
+          const steps = run.steps.map((step) =>
+            step.id === event.step.id ? event.step : step
+          );
+          return { ...run, steps };
+        });
+      }
+      if (event.step.subagentSessionId) {
+        return withExistingRun(board, event.taskId, (run) =>
+          upsertStep(run, event.step)
+        );
+      }
       return withRun(
         board,
         event.taskId,
@@ -241,10 +260,15 @@ export function applyCardEvent(
       );
 
     case "step.delta_appended":
+      if (event.subagentSessionId) {
+        return withExistingRun(board, event.taskId, (run) =>
+          appendDelta(run, event)
+        );
+      }
       return withRun(
         board,
         event.taskId,
-        (run) => appendDelta(run, event.stepId, event.delta, now),
+        (run) => appendDelta(run, event),
         now
       );
 

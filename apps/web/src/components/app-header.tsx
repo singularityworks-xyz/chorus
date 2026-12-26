@@ -25,7 +25,10 @@ import {
   getPendingNotifications,
   NotificationPane,
 } from "@/features/notifications/notification-pane";
-import { SettingsMenu } from "@/features/settings/settings-menu";
+import {
+  SettingsMenu,
+  type SettingsTab,
+} from "@/features/settings/settings-menu";
 import { MobileMenuDrawer } from "@/features/workspace/components/mobile-menu-drawer";
 import { useWorkspace } from "@/features/workspace/workspace-context";
 import { cn } from "@/lib/utils";
@@ -102,6 +105,8 @@ function ViewMenu({
 
 export function AppHeader() {
   const [notifOpen, setNotifOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("providers");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
 
@@ -387,10 +392,22 @@ export function AppHeader() {
                   )}
                 </button>
                 {notifOpen && (
-                  <NotificationPane onClose={() => setNotifOpen(false)} />
+                  <NotificationPane
+                    onClose={() => setNotifOpen(false)}
+                    onOpenSettings={() => {
+                      setNotifOpen(false);
+                      setSettingsTab("notifications");
+                      setSettingsOpen(true);
+                    }}
+                  />
                 )}
               </div>
-              <SettingsMenu />
+              <SettingsMenu
+                onOpenChange={setSettingsOpen}
+                onTabChange={setSettingsTab}
+                open={settingsOpen}
+                selectedTab={settingsTab}
+              />
             </div>
           </div>
         </div>

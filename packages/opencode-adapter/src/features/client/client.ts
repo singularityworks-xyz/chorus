@@ -18,6 +18,7 @@ export interface ClientOptions {
 
 export interface ClientResult {
   client: OpencodeClient;
+  fetcher?: typeof fetch;
 }
 
 interface HeaderMap {
@@ -61,5 +62,5 @@ export function createClient(options?: ClientOptions): ClientResult {
     fetch: fetcher,
   });
 
-  return { client };
+  return { client, fetcher };
 }

@@ -56,7 +56,9 @@ export function subscribeToAgentEvents({
       ...(event.activity && { activity: event.activity }),
     });
 
-    if (!(event.sessionID && (event.activity || event.delta))) {
+    if (
+      !(event.sessionID && (event.activity || event.delta || event.subagent))
+    ) {
       return;
     }
 

@@ -24,6 +24,12 @@ export const E2E_REPO_DIR =
   process.env.CHORUS_E2E_REPO_DIR ?? join(tmpdir(), "chorus-e2e-repo");
 
 export const E2E_SERVE_ENV = {
+  ...(process.env.CHORUS_E2E_AGENT === "1"
+    ? {}
+    : {
+        XDG_CONFIG_HOME: join(SERVE_DATA_DIR, "config"),
+        XDG_DATA_HOME: join(SERVE_DATA_DIR, "data"),
+      }),
   CHORUS_REPOSITORY_ROOTS: JSON.stringify([repoRoot, E2E_REPO_DIR]),
   OPENCODE_DIRECTORY: E2E_REPO_DIR,
   OPENCODE_BASE_URL: `http://127.0.0.1:${String(OPENCODE_PORT)}`,

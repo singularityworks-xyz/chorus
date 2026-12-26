@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isNearLatestScrollPosition } from "./streamed-content-panel";
+import { isNearLatestScrollPosition } from "./activity-log";
 
 describe("stream scroll following", () => {
   test("keeps following when the reader is within the latest threshold", () => {

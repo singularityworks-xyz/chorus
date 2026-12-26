@@ -1,19 +1,14 @@
-import type { Page, WebSocket } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 
-import {
-  E2E_REPO_DIR,
-  E2E_SERVE_ENV,
-  repoRoot,
-  SERVE_DATA_DIR,
-  SERVE_LOG_FILE,
-  SERVE_PID_FILE,
-  SERVE_PORT,
-  TOKEN,
-} from "./serve-env";
-import { start, stop } from "./serve-process";
+import { E2E_REPO_DIR } from "./serve-env";
 import { readPersistedSequence, waitForSyncLive } from "./sync-state";
-import { completeSignIn, signIn, test } from "./workspace-fixture";
+import {
+  completeSignIn,
+  restartWorkspace,
+  signIn,
+  test,
+} from "./workspace-fixture";
 
 // biome-ignore lint/suspicious/useAwait: forwards the page's awaited evaluate result
 async function createBoard(page: Page, title: string): Promise<string> {
@@ -84,10 +79,15 @@ test.describe("client sync", () => {
     expect(cursor).toBeGreaterThan(0);
 
     const helloFrames: unknown[] = [];
-    page.on("websocket", (socket: WebSocket) => {
-      socket.on("framesent", (event: { payload: string }) => {
-        const parsed = JSON.parse(event.payload) as { type?: string };
-        if (parsed.type === "hello") {
+    page.on("websocket", (socket) => {
+      socket.on("framesent", ({ payload }) => {
+        const parsed: unknown = JSON.parse(payload.toString());
+        if (
+          typeof parsed === "object" &&
+          parsed !== null &&
+          "type" in parsed &&
+          parsed.type === "hello"
+        ) {
           helloFrames.push(parsed);
         }
       });
@@ -100,9 +100,7 @@ test.describe("client sync", () => {
       .poll(() => helloFrames.length, { timeout: 20_000 })
       .toBeGreaterThan(hellosBeforeReload);
 
-    const resumed = helloFrames.at(-1) as { since: number; type: string };
-    expect(resumed.type).toBe("hello");
-    expect(Number(resumed.since)).toBe(cursor);
+    expect(helloFrames.at(-1)).toMatchObject({ type: "hello", since: cursor });
 
     await expectBoardPresent(page, title);
   });
@@ -150,25 +148,7 @@ test.describe("client sync", () => {
     await createBoard(page, title);
     await expectBoardPresent(page, title);
 
-    await stop(SERVE_PORT, SERVE_PID_FILE);
-
-    await expect(page.getByTestId("connection-strip")).toBeVisible({
-      timeout: 20_000,
-    });
-
-    await start({
-      dataDir: SERVE_DATA_DIR,
-      env: E2E_SERVE_ENV,
-      logFile: SERVE_LOG_FILE,
-      pidFile: SERVE_PID_FILE,
-      port: SERVE_PORT,
-      repoRoot,
-      token: TOKEN,
-    });
-
-    await expect(page.getByTestId("connection-strip")).toHaveCount(0, {
-      timeout: 40_000,
-    });
+    await restartWorkspace(page);
     await expectBoardPresent(page, title);
   });
 

@@ -1,3 +1,4 @@
+import { isAgentResponseStep } from "@chorus/contracts";
 import type { AgentStep } from "./types";
 
 export interface GroupedThinkingStep {
@@ -131,7 +132,17 @@ export function groupSteps(steps: AgentStep[]): GroupedStep[] {
   }
 
   for (const step of steps) {
-    if (isMergeableKind(step.kind)) {
+    if (step.kind === "response" && !isAgentResponseStep(step)) {
+      flushBuffer();
+      result.push({
+        kind: "response",
+        id: step.id,
+        status: step.status,
+        summary: step.summary,
+        content: step.content ?? "",
+        sourceSteps: [step],
+      });
+    } else if (isMergeableKind(step.kind)) {
       if (mergeKind === step.kind) {
         mergeBuffer.push(step);
       } else {

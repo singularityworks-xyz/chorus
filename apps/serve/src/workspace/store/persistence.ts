@@ -9,6 +9,7 @@ import {
 } from "@chorus/contracts";
 import { createLogger } from "@chorus/logger";
 import type { RepositoryRegistry } from "../../projects/repository-registry";
+import { WORKSPACE_REVISION_KEY } from "../database/connection";
 import type { StoredEvent } from "../database/types";
 import type { ChorusDatabase } from "../db";
 import { retentionCutoff, stripTerminalRunDetails } from "../retention";
@@ -56,6 +57,18 @@ export class WorkspacePersistence {
     const events = this.#database.readEventsSince(storedSnapshot.seq);
     for (const storedEvent of events) {
       snapshot = projectWorkspaceEvent(snapshot, this.decodeEvent(storedEvent));
+    }
+    if (events.length > 0) {
+      const revision = Number(this.#database.getMeta(WORKSPACE_REVISION_KEY));
+      // Older logs lack commit boundaries. Use the event count as an upper
+      // bound so restoring an old backup cannot reuse a published revision.
+      snapshot = {
+        ...snapshot,
+        revision:
+          Number.isSafeInteger(revision) && revision > snapshot.revision
+            ? revision
+            : snapshot.revision + events.length,
+      };
     }
     return {
       snapshot,

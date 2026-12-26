@@ -89,6 +89,26 @@ describe("streamed-deltas", () => {
     expect(stepsOf(appended)[1].content).toBe("second");
   });
 
+  test("a completed part replaces the streamed text exactly once", () => {
+    const board = boardWithStreamingStep("first");
+    const next = applyAgentEventToBoard(
+      board,
+      agentEvent({
+        activity: "writing",
+        messageID: "msg_1",
+        partComplete: true,
+        partID: "prt_1",
+        text: "first and last",
+      })
+    );
+
+    expect(stepsOf(next)).toHaveLength(1);
+    expect(stepsOf(next)[0]).toMatchObject({
+      content: "first and last",
+      status: "done",
+    });
+  });
+
   test("a delta with no matching step opens one instead of dropping text", () => {
     const board = makeBoard();
     const next = applyAgentEventToBoard(
@@ -98,6 +118,39 @@ describe("streamed-deltas", () => {
 
     expect(stepsOf(next)).toHaveLength(1);
     expect(stepsOf(next)[0].content).toBe("orphan tokens");
+  });
+
+  test("a reasoning delta stays in its turn when the final snapshot has no text", () => {
+    const part = {
+      messageID: "msg_1",
+      partID: "prt_1",
+      partType: "reasoning" as const,
+    };
+    const withDelta = applyDomainEvents(
+      makeBoard(),
+      toWorkspaceEvents(agentEvent({ ...part, delta: "Provider text" }), scope)
+    );
+    const complete = applyDomainEvents(
+      withDelta,
+      toWorkspaceEvents(
+        agentEvent({
+          ...part,
+          activity: "thinking",
+          partComplete: true,
+          text: "",
+        }),
+        scope
+      )
+    );
+
+    expect(stepsOf(complete)).toEqual([
+      expect.objectContaining({
+        content: "Provider text",
+        kind: "thinking",
+        status: "done",
+        turnId: "msg_1",
+      }),
+    ]);
   });
 
   test("orphan deltas for one message accumulate into a single step", () => {

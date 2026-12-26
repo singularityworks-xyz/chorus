@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Event as OpencodeEvent } from "@opencode-ai/sdk/v2";
 import { normalizeEvent } from "../normalizer";
-import { normalizeSessionHistory } from "../normalizer/history";
+import {
+  normalizeSessionHistory,
+  normalizeSessionRecovery,
+} from "../normalizer/history";
 import { resetMessageTracking } from "../normalizer/message-tracking";
 import type { SessionMessageWithParts } from "../normalizer/types";
 import { assistantMessageUpdated } from "./test-support";
@@ -69,6 +72,41 @@ describe("history", () => {
     expect(normalizeEvent(delta, "engine-b").delta).toBeUndefined();
   });
 
+  test("recovers tool failures as detail without reporting a session failure", () => {
+    const sessionID = "sess-history";
+    const message = assistantMessageUpdated(sessionID, "msg-history");
+    const [event] = normalizeSessionHistory(sessionID, [
+      {
+        info: message.properties.info,
+        parts: [
+          {
+            callID: "call-history",
+            id: "part-history",
+            messageID: "msg-history",
+            sessionID,
+            state: {
+              error: "File was not found",
+              input: { filePath: "notes.txt" },
+              metadata: { output: "partial output" },
+              status: "error",
+              time: { end: 1235, start: 1234 },
+            },
+            tool: "read",
+            type: "tool",
+          },
+        ],
+      },
+    ]);
+    expect(event.activity).toBe("writing");
+    expect(event.tool).toMatchObject({
+      error: "File was not found",
+      input: JSON.stringify({ filePath: "notes.txt" }, null, 2),
+      name: "read",
+      output: "partial output",
+      state: "error",
+    });
+  });
+
   test("an unrecorded parent message drops part content instead of guessing", () => {
     const raw = {
       id: "evt-orphan",
@@ -125,5 +163,69 @@ describe("history", () => {
       type: "message.part.delta",
     } as OpencodeEvent);
     expect(after.delta).toBeUndefined();
+  });
+});
+
+function answer() {
+  const info = assistantMessageUpdated("session", "response").properties.info;
+  if (info.role !== "assistant") {
+    throw new Error("Expected an assistant message.");
+  }
+  const text = {
+    id: "part",
+    sessionID: "session",
+    messageID: info.id,
+    type: "text" as const,
+    text: "Answer",
+  };
+  return { info, parts: [text] };
+}
+
+describe("recovered turn completion", () => {
+  test.each([
+    "unknown",
+    "tool-calls",
+    "error",
+    "length",
+    "content-filter",
+  ])("finish reason %s cannot certify a completed execution", (finish) => {
+    const message = answer();
+    message.info.time.completed = 1300;
+    message.info.finish = finish;
+    expect(normalizeSessionRecovery("session", [message]).completed).toBe(
+      false
+    );
+  });
+
+  test("a legacy answer needs a completion timestamp", () => {
+    const message = answer();
+    expect(normalizeSessionRecovery("session", [message]).completed).toBe(
+      false
+    );
+    message.info.time.completed = 1300;
+    expect(normalizeSessionRecovery("session", [message]).completed).toBe(true);
+  });
+
+  test("a finished text part can precede an interrupted tool step", () => {
+    const message = answer();
+    const parts = message.parts.map((part) => ({
+      ...part,
+      time: { start: 1200, end: 1300 },
+    }));
+    expect(
+      normalizeSessionRecovery("session", [{ ...message, parts }]).completed
+    ).toBe(false);
+  });
+
+  test("an explicit error wins over a finish reason", () => {
+    const message = answer();
+    message.info.finish = "stop";
+    message.info.error = {
+      name: "MessageAbortedError",
+      data: { message: "Interrupted" },
+    };
+    expect(normalizeSessionRecovery("session", [message]).completed).toBe(
+      false
+    );
   });
 });

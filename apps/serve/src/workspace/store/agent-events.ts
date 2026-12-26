@@ -1,8 +1,8 @@
 import type { WorkspaceEvent, WorkspaceSnapshot } from "@chorus/contracts";
 import { createLogger } from "@chorus/logger";
 import type { NormalizedAgentEvent } from "@chorus/oc-adapter";
-import { toWorkspaceEvents } from "../projector";
 import { projectWorkspaceEvent } from "./projection";
+import { agentEventScope, scopedAgentEvents } from "./subagent-events";
 
 const logger = createLogger(
   {
@@ -186,29 +186,28 @@ export class WorkspaceAgentEventProcessor<TCommit> {
       return;
     }
 
-    const board = this.#options
-      .getSnapshot()
-      .boards.find((entry) => entry.session.sessionId === sessionId);
-    if (!board) {
+    const scope = agentEventScope(
+      this.#options.getSnapshot(),
+      agentEvent,
+      sessionId
+    );
+    if (!scope) {
       return;
     }
 
-    const receipt = this.#createReceipt(board.boardId, sessionId, agentEvent);
+    const receipt = this.#createReceipt(scope.boardId, sessionId, agentEvent);
     if (receipt && this.#hasReceipt(receipt, receipts)) {
       return;
     }
 
-    const converted = toWorkspaceEvents(agentEvent, {
-      boardId: board.boardId,
-      taskId: board.session.currentTaskId ?? "",
-    });
+    const converted = scopedAgentEvents(agentEvent, scope);
     const delta = converted.find(
       (event): event is StepDeltaWorkspaceEvent =>
         event.type === "step.delta_appended"
     );
     if (!delta || delta.taskId === "") {
       if (converted.length > 0) {
-        this.#warnDroppedOnce(board.boardId, agentEvent);
+        this.#warnDroppedOnce(scope.boardId, agentEvent);
       }
       this.#recordReceipt(receipt, receipts);
       return;
@@ -218,6 +217,7 @@ export class WorkspaceAgentEventProcessor<TCommit> {
     const existing = deltas.get(key);
     if (existing) {
       existing.chunks.push(delta.delta);
+      existing.event.textKind ??= delta.textKind;
       existing.timestamp = delta.ts;
     } else {
       deltas.set(key, {
@@ -259,33 +259,28 @@ export class WorkspaceAgentEventProcessor<TCommit> {
   }
 
   #applyEventToStore(agentEvent: NormalizedAgentEvent): TCommit | null {
+    const sessionId = agentEvent.sessionID;
+    if (!sessionId) {
+      return null;
+    }
     const snapshot = this.#options.getSnapshot();
-    const board = snapshot.boards.find(
-      (entry) => entry.session.sessionId === agentEvent.sessionID
-    );
-    if (!board) {
+    const scope = agentEventScope(snapshot, agentEvent, sessionId);
+    if (!scope) {
       return null;
     }
 
-    const receipt = this.#createReceipt(
-      board.boardId,
-      agentEvent.sessionID ?? "",
-      agentEvent
-    );
+    const receipt = this.#createReceipt(scope.boardId, sessionId, agentEvent);
     if (receipt && this.#options.hasReceipt(receipt.id)) {
       return null;
     }
 
-    const converted = toWorkspaceEvents(agentEvent, {
-      boardId: board.boardId,
-      taskId: board.session.currentTaskId ?? "",
-    });
+    const converted = scopedAgentEvents(agentEvent, scope);
     const events = converted.filter(
       (event) => !("taskId" in event) || event.taskId !== ""
     );
     if (events.length === 0) {
       if (converted.length > 0) {
-        this.#warnDroppedOnce(board.boardId, agentEvent);
+        this.#warnDroppedOnce(scope.boardId, agentEvent);
         this.#persistReceipts(receipt ? [receipt] : []);
       }
       return null;
@@ -300,7 +295,7 @@ export class WorkspaceAgentEventProcessor<TCommit> {
       return null;
     }
 
-    const commit = this.#options.commit(events, board.boardId, receipt);
+    const commit = this.#options.commit(events, scope.boardId, receipt);
     if (receipt) {
       this.#pruneReceipts();
     }

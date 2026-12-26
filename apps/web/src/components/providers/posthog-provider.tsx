@@ -16,6 +16,9 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
       capture_pageview: true,
       capture_pageleave: true,
       autocapture: true,
+      session_recording: {
+        recordBody: false,
+      },
       capture_exceptions: {
         capture_unhandled_errors: true,
         capture_unhandled_rejections: true,

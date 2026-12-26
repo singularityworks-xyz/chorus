@@ -7,6 +7,7 @@ export const agentStepKindSchema = z.union([
   z.literal("file_edit"),
   z.literal("tool_call"),
   z.literal("command"),
+  z.literal("subagent"),
 ]);
 
 export const agentStepStatusSchema = z.union([
@@ -16,6 +17,7 @@ export const agentStepStatusSchema = z.union([
 ]);
 
 export const agentStepSchema = z.object({
+  approvalKind: z.enum(["permission", "question"]).optional(),
   content: z.string().optional(),
   filePath: z.string().optional(),
   id: z.string().min(1),
@@ -25,11 +27,35 @@ export const agentStepSchema = z.object({
   modifiedContent: z.string().optional(),
   originalContent: z.string().optional(),
   status: agentStepStatusSchema,
+  subagent: z
+    .object({
+      parentSessionId: z.string().min(1),
+      sessionId: z.string().min(1),
+    })
+    .optional(),
+  subagentSessionId: z.string().min(1).optional(),
   summary: z.string().min(1),
+  tool: z
+    .object({
+      childSessionId: z.string().min(1).optional(),
+      command: z.string().optional(),
+      cwd: z.string().optional(),
+      durationMs: z.number().nonnegative().optional(),
+      error: z.string().optional(),
+      exitCode: z.number().int().optional(),
+      input: z.string().optional(),
+      name: z.string().min(1),
+      output: z.string().optional(),
+      state: z.enum(["pending", "running", "completed", "error"]),
+      title: z.string().optional(),
+    })
+    .optional(),
+  turnId: z.string().min(1).optional(),
 });
 
 export const agentRunContextSchema = z.object({
   elapsed: z.string().min(1),
+  executionStartStepIndex: z.number().int().nonnegative().optional(),
   model: z.string().min(1),
   sessionId: z.string().min(1).optional(),
   startedAt: z.number().optional(),
@@ -161,6 +187,28 @@ export const workspaceColumnIdSchema = z.enum([
 ]);
 
 export type AgentStep = z.infer<typeof agentStepSchema>;
+
+const LEGACY_PART_STEP_ID = /^part-msg-(msg_[a-zA-Z0-9]+)-prt_[a-zA-Z0-9]+$/;
+
+export function getLegacyActivityMessageId(
+  step: AgentStep
+): string | undefined {
+  return step.turnId ? undefined : LEGACY_PART_STEP_ID.exec(step.id)?.[1];
+}
+
+export function isAgentResponseStep(step: AgentStep): boolean {
+  return (
+    step.kind === "response" &&
+    step.status !== "error" &&
+    !step.approvalKind &&
+    !step.id.startsWith("permission.asked-") &&
+    !step.id.startsWith("question.asked-")
+  );
+}
+
+export function isPrimaryAgentResponseStep(step: AgentStep): boolean {
+  return !step.subagentSessionId && isAgentResponseStep(step);
+}
 
 export type AgentRunContext = z.infer<typeof agentRunContextSchema>;
 

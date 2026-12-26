@@ -52,7 +52,9 @@ describe("parts", () => {
           tool: "bash",
           state: {
             status: "running",
-            input: {},
+            input: { command: "git status" },
+            metadata: { output: "On branch main" },
+            title: "Inspect the repo",
             time: { start: Date.now() },
           },
         },
@@ -64,8 +66,14 @@ describe("parts", () => {
     const result = normalizeEvent(raw);
 
     expect(result.activity).toBe("thinking");
-    expect(result.toolName).toBe("bash");
-    expect(result.toolState).toBe("running");
+    expect(result.tool).toEqual({
+      command: "git status",
+      name: "bash",
+      state: "running",
+      title: "Inspect the repo",
+      input: JSON.stringify({ command: "git status" }, null, 2),
+      output: "On branch main",
+    });
   });
 
   test("normalizes tool part with completed state as writing", () => {
@@ -98,8 +106,12 @@ describe("parts", () => {
     const result = normalizeEvent(raw);
 
     expect(result.activity).toBe("writing");
-    expect(result.toolName).toBe("read");
-    expect(result.toolState).toBe("completed");
+    expect(result.tool).toMatchObject({
+      name: "read",
+      output: "file content",
+      state: "completed",
+      title: "read file",
+    });
   });
 
   test("normalizes running and completed edit diffs", () => {
@@ -201,6 +213,20 @@ describe("parts", () => {
 
     expect(result.activity).toBe("thinking");
     expect(result.text).toBe("let me think about this");
+
+    const delta = normalizeEvent({
+      id: "evt-reasoning-delta",
+      type: "message.part.delta",
+      properties: {
+        sessionID: "sess-1",
+        messageID: "msg-1",
+        partID: "part-1",
+        field: "text",
+        delta: " more text",
+      },
+    });
+
+    expect(delta).toMatchObject({ partType: "reasoning", delta: " more text" });
   });
 
   test("normalizes message.part.delta as a delta with a part id", () => {
@@ -230,5 +256,23 @@ describe("parts", () => {
     expect(normalized.partID).toBe("part-1");
     expect(normalized.messageID).toBe("msg-1");
     expect(normalized.sessionID).toBe(sessionID);
+  });
+
+  test("tool metadata deltas are not appended to the assistant response", () => {
+    normalizeEvent(assistantMessageUpdated("sess-1", "msg-1"));
+
+    const event = normalizeEvent({
+      id: "evt-tool-metadata",
+      properties: {
+        delta: "partial metadata",
+        field: "state.metadata",
+        messageID: "msg-1",
+        partID: "tool-1",
+        sessionID: "sess-1",
+      },
+      type: "message.part.delta",
+    });
+    expect(event.delta).toBeUndefined();
+    expect(event.activity).toBeUndefined();
   });
 });

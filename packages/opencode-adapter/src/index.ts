@@ -5,7 +5,10 @@ import { createClient as createAdapterClient } from "./features/client/client";
 import { ConfigManager } from "./features/config/config-manager";
 import { EventStream } from "./features/events/event-stream";
 import { normalizeEvent } from "./features/events/normalizer";
-import { normalizeSessionHistory } from "./features/events/normalizer/history";
+import {
+  normalizeSessionHistory,
+  normalizeSessionRecovery,
+} from "./features/events/normalizer/history";
 import { resetMessageTracking } from "./features/events/normalizer/message-tracking";
 import type { SessionMessageWithParts } from "./features/events/normalizer/types";
 import { InstanceManager } from "./features/instance/instance-manager";
@@ -40,7 +43,10 @@ export type {
 
 // biome-ignore lint/performance/noBarrelFile: package entry point from package.json `exports` — serve imports `@chorus/oc-adapter` as one specifier by design.
 export { normalizeEvent } from "./features/events/normalizer";
-export { normalizeSessionHistory } from "./features/events/normalizer/history";
+export {
+  normalizeSessionHistory,
+  normalizeSessionRecovery,
+} from "./features/events/normalizer/history";
 export { resetMessageTracking } from "./features/events/normalizer/message-tracking";
 export type {
   NormalizedActivity,
@@ -106,12 +112,16 @@ export class OpenCodeAdapter {
   readonly references: WorkspaceReferenceManager;
   readonly tui: TuiManager;
 
-  constructor(client: OpencodeClient, normalizationScope = "default") {
+  constructor(
+    client: OpencodeClient,
+    normalizationScope = "default",
+    fetcher?: typeof fetch
+  ) {
     this.client = client;
     this.#normalizationScope = normalizationScope;
     this.config = new ConfigManager(client);
     this.sessions = new SessionManager(client);
-    this.events = new EventStream(client);
+    this.events = new EventStream(client, fetcher);
     this.instances = new InstanceManager(client);
     this.permissions = new PermissionHandler(client);
     this.questions = new QuestionHandler(client);
@@ -127,16 +137,22 @@ export class OpenCodeAdapter {
     directory?: string;
     experimental_workspaceID?: string;
   }): OpenCodeAdapter {
-    const { client } = createClient(options);
+    const { client, fetcher } = createClient(options);
     return new OpenCodeAdapter(
       client,
-      `${options?.baseUrl ?? "default"}\0${options?.directory ?? "default"}`
+      `${options?.baseUrl ?? "default"}\0${options?.directory ?? "default"}`,
+      fetcher
     );
   }
 
   normalize = (event: Event) => normalizeEvent(event, this.#normalizationScope);
   normalizeHistory = (sessionID: string, messages: SessionMessageWithParts[]) =>
     normalizeSessionHistory(sessionID, messages, this.#normalizationScope);
+
+  normalizeRecovery = (
+    sessionID: string,
+    messages: SessionMessageWithParts[]
+  ) => normalizeSessionRecovery(sessionID, messages, this.#normalizationScope);
 
   sdkVersion = sdkVersion;
   resetMessageTracking = resetMessageTracking;

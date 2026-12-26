@@ -31,12 +31,14 @@ type RouteBridge = Pick<
 
 type RouteBoardTasks = Pick<
   BoardTaskService,
+  | "redirectTask"
   | "abortTask"
   | "assertBoardOpen"
   | "assertCheckoutAuthorized"
   | "finalizeReview"
   | "getSessionHistoryState"
   | "queuePrompt"
+  | "recoverRunActivity"
   | "rejectReview"
   | "retryTask"
   | "runQueuedTask"

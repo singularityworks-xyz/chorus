@@ -175,8 +175,8 @@ export function Kanban({
               <DragOverlay>
                 {activeTask ? (
                   <div className="rotate-2 scale-105 opacity-90">
-                    <div className="rounded-xs border border-border/50 bg-card p-3 text-[14px] shadow-xl dark:border-white/10 dark:bg-[#1e1e1e] dark:shadow-2xl">
-                      <span className="font-medium text-foreground text-sm dark:text-white/90">
+                    <div className="rounded-xs border border-white/15 bg-[#1e1e1e] p-3 shadow-xl">
+                      <span className="font-medium text-sm text-white/90">
                         {activeTask.title}
                       </span>
                     </div>

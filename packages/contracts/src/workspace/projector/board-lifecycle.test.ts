@@ -130,6 +130,63 @@ describe("board lifecycle events", () => {
     expect(task.errorMessage).toBeUndefined();
   });
 
+  test("approving a plan records where execution activity begins", () => {
+    const board = makeBoard({
+      columns: {
+        queue: [],
+        in_progress: [],
+        done: [],
+        approve: [
+          makeTask({
+            run: {
+              elapsed: "0m 01s",
+              model: "fixture",
+              steps: [
+                {
+                  id: "plan-response",
+                  kind: "response",
+                  status: "done",
+                  content: "Plan text",
+                  summary: "Plan text",
+                },
+              ],
+              taskTitle: "Fix the bug",
+            },
+          }),
+        ],
+      },
+    });
+    const approval = {
+      type: "board.task_plan_updated",
+      ts: T0,
+      boardId: BOARD,
+      taskId: TASK,
+      plan: "Plan text",
+      reviewApproved: true,
+    } as const;
+    const approved = applyEventToBoard(board, approval);
+    expect(columnOf(approved, "approve")[0].run?.executionStartStepIndex).toBe(
+      1
+    );
+    const executed = applyEventToBoard(approved, {
+      type: "step.upserted",
+      ts: T0 + 1,
+      boardId: BOARD,
+      taskId: TASK,
+      step: {
+        id: "execution-response",
+        kind: "response",
+        status: "done",
+        content: "Implementation result",
+        summary: "Implementation result",
+      },
+    });
+    const revised = applyEventToBoard(executed, { ...approval, ts: T0 + 2 });
+    const run = columnOf(revised, "approve")[0].run;
+    expect(run?.steps).toHaveLength(2);
+    expect(run?.executionStartStepIndex).toBe(1);
+  });
+
   test("board.created and board.removed do not mutate an existing board", () => {
     const board = makeBoard();
     expect(

@@ -11,54 +11,68 @@ function fakeClient() {
   const outcomes: Outcome[] = [];
   const eventBatches: unknown[][] = [];
 
-  return {
-    client: {
-      event: {
-        subscribe: () => {
-          subscribeCalls += 1;
+  const client = {
+    event: {
+      subscribe: (
+        _parameters: unknown,
+        { fetch: fetcher }: { fetch: typeof fetch }
+      ) => {
+        subscribeCalls += 1;
 
-          const outcome = outcomes.shift() ?? "hold";
-          if (outcome === "fail") {
-            return Promise.reject(new Error("subscribe refused"));
-          }
+        const outcome = outcomes.shift() ?? "hold";
+        if (outcome === "fail") {
+          return Promise.reject(new Error("subscribe refused"));
+        }
 
-          const delivered = eventBatches.shift() ?? [];
-          const cleanup: (() => void)[] = [];
+        const delivered = eventBatches.shift() ?? [];
+        const cleanup: (() => void)[] = [];
+        let started = false;
 
-          const stream = {
-            [Symbol.asyncIterator]() {
-              return this;
-            },
-            next: (): Promise<IteratorResult<unknown>> => {
-              if (delivered.length > 0) {
-                return Promise.resolve({
-                  done: false,
-                  value: delivered.shift(),
-                });
-              }
-              if (outcome === "end") {
-                return Promise.resolve({ done: true, value: undefined });
-              }
-
-              return new Promise((resolve) => {
-                cleanup.push(() => resolve({ done: true, value: undefined }));
+        const stream = {
+          [Symbol.asyncIterator]() {
+            return this;
+          },
+          next: async (): Promise<IteratorResult<unknown>> => {
+            if (!started) {
+              started = true;
+              await fetcher("http://test.invalid/event");
+            }
+            if (delivered.length > 0) {
+              return Promise.resolve({
+                done: false,
+                value: delivered.shift(),
               });
-            },
-            return: () => {
-              for (const fn of cleanup.splice(0)) {
-                fn();
-              }
+            }
+            if (outcome === "end") {
               return Promise.resolve({ done: true, value: undefined });
-            },
-            push(value: unknown) {
-              delivered.push(value);
-            },
-          };
+            }
 
-          return Promise.resolve({ stream });
-        },
+            return new Promise((resolve) => {
+              cleanup.push(() => resolve({ done: true, value: undefined }));
+            });
+          },
+          return: () => {
+            for (const fn of cleanup.splice(0)) {
+              fn();
+            }
+            return Promise.resolve({ done: true, value: undefined });
+          },
+          push(value: unknown) {
+            delivered.push(value);
+          },
+        };
+
+        return Promise.resolve({ stream });
       },
     },
+  };
+  return {
+    stream: new EventStream(
+      client as never,
+      Object.assign(() => Promise.resolve(new Response("connected")), {
+        preconnect: fetch.preconnect,
+      })
+    ),
     get subscribeCalls() {
       return subscribeCalls;
     },
@@ -70,7 +84,7 @@ function fakeClient() {
 describe("EventStream reconnection", () => {
   test("a healthy stream delivers its events", async () => {
     const fake = fakeClient();
-    const stream = new EventStream(fake.client as never);
+    const stream = fake.stream;
     const seen: unknown[] = [];
 
     await stream.subscribe((event) => seen.push(event));
@@ -84,7 +98,7 @@ describe("EventStream reconnection", () => {
   test("a failed first subscribe releases the slot instead of leaving a dead claim", async () => {
     const fake = fakeClient();
     fake.outcomes.push("fail", "hold");
-    const stream = new EventStream(fake.client as never);
+    const stream = fake.stream;
 
     await expect(
       stream.subscribe(() => undefined, { directory: "/repo" })
@@ -100,7 +114,7 @@ describe("EventStream reconnection", () => {
     const fake = fakeClient();
 
     fake.outcomes.push("end", "end", "end");
-    const stream = new EventStream(fake.client as never);
+    const stream = fake.stream;
 
     await stream.subscribe(() => undefined, { directory: "/repo" });
 
@@ -114,7 +128,7 @@ describe("EventStream reconnection", () => {
   test("a transient reopen failure is retried until a stream is restored", async () => {
     const fake = fakeClient();
     fake.outcomes.push("end", "fail", "hold");
-    const stream = new EventStream(fake.client as never);
+    const stream = fake.stream;
 
     await stream.subscribe(() => undefined, { directory: "/repo" });
     await new Promise((resolve) => setTimeout(resolve, 900));
@@ -129,7 +143,7 @@ describe("EventStream reconnection", () => {
     fake.outcomes.push("end", "hold");
     const duplicate = { id: "engine-event-1", type: "session.idle" };
     fake.eventBatches.push([duplicate], [duplicate]);
-    const stream = new EventStream(fake.client as never);
+    const stream = fake.stream;
     const seen: unknown[] = [];
 
     await stream.subscribe((event) => seen.push(event), {
@@ -146,7 +160,7 @@ describe("EventStream reconnection", () => {
   test("stop prevents further reconnection", async () => {
     const fake = fakeClient();
     fake.outcomes.push("hold", "hold", "hold", "hold");
-    const stream = new EventStream(fake.client as never);
+    const stream = fake.stream;
 
     await stream.subscribe(() => undefined, { directory: "/repo" });
     const callsBeforeStop = fake.subscribeCalls;
@@ -158,7 +172,7 @@ describe("EventStream reconnection", () => {
   });
   test("a superseded pump does not release its successor's slot", async () => {
     const fake = fakeClient();
-    const stream = new EventStream(fake.client as never);
+    const stream = fake.stream;
 
     const first = await stream.subscribe(() => undefined, {
       directory: "/repo",
@@ -183,7 +197,7 @@ describe("EventStream reconnection", () => {
 
   test("several directories are tracked independently", async () => {
     const fake = fakeClient();
-    const stream = new EventStream(fake.client as never);
+    const stream = fake.stream;
 
     const a = await stream.subscribe(() => undefined, { directory: "/a" });
     const b = await stream.subscribe(() => undefined, { directory: "/b" });

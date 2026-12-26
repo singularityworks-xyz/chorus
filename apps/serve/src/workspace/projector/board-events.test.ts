@@ -32,14 +32,62 @@ describe("board-events", () => {
       makeBoard(),
       agentEvent({
         activity: "thinking",
-        toolName: "read",
-        toolState: "completed",
+        tool: { name: "read", output: "README text", state: "completed" },
       })
     );
 
     expect(stepsOf(next)).toHaveLength(1);
     expect(stepsOf(next)[0].kind).toBe("tool_call");
     expect(stepsOf(next)[0].status).toBe("done");
+    expect(stepsOf(next)[0].tool?.output).toBe("README text");
+  });
+
+  test("parallel calls keep their running state and a tool error stays in the log", () => {
+    let board = makeBoard();
+    for (const partID of ["read-a", "read-b"]) {
+      board = applyAgentEventToBoard(
+        board,
+        agentEvent({
+          activity: "thinking",
+          partID,
+          tool: {
+            name: "read",
+            output: "partial output",
+            state: "running",
+            title: "Reading configuration",
+          },
+        })
+      );
+    }
+    expect(stepsOf(board).map((step) => step.status)).toEqual([
+      "running",
+      "running",
+    ]);
+    const afterError = applyAgentEventToBoard(
+      board,
+      agentEvent({
+        activity: "writing",
+        partID: "read-a",
+        tool: { name: "read", error: "File was not found", state: "error" },
+      })
+    );
+    expect(stepsOf(afterError).map((step) => step.status)).toEqual([
+      "error",
+      "running",
+    ]);
+    expect(stepsOf(afterError)[0].tool?.error).toBe("File was not found");
+    expect(stepsOf(afterError)[0].tool?.output).toBe("partial output");
+    expect(stepsOf(afterError)[0].tool?.title).toBe("Reading configuration");
+    expect(afterError.session.state).toBe("active");
+    expect(column(afterError, "done")).toHaveLength(0);
+  });
+
+  test("session busy does not inject fake reasoning into the log", () => {
+    const next = applyAgentEventToBoard(
+      makeBoard(),
+      agentEvent({ activity: "thinking", type: "session.status" })
+    );
+    expect(stepsOf(next)).toEqual([]);
   });
 
   test("waiting for approval routes the card to the approve lane", () => {
@@ -50,7 +98,11 @@ describe("board-events", () => {
 
     expect(column(next, "approve")).toHaveLength(1);
     expect(column(next, "in_progress")).toHaveLength(0);
-    expect(stepsOf(next, "approve")[0].summary).toBe("Awaiting approval");
+    expect(stepsOf(next, "approve")[0]).toMatchObject({
+      approvalKind: "permission",
+      summary: "Awaiting approval",
+    });
+    expect(stepsOf(next, "approve")[0].content).toBeUndefined();
   });
 
   test("an idle session completes the card under auto review", () => {
@@ -77,11 +129,32 @@ describe("board-events", () => {
               startedAt: T0,
               steps: [
                 {
+                  id: "s0",
+                  kind: "thinking",
+                  status: "done",
+                  summary: "Thinking",
+                  content: "Provider reasoning",
+                },
+                {
                   id: "s1",
                   kind: "response",
                   status: "done",
                   summary: "s",
-                  content: "the plan",
+                  content: "## Plan\n\n1. Fix the bug.",
+                },
+                {
+                  id: "permission.asked-legacy",
+                  kind: "response",
+                  status: "done",
+                  summary: "Awaiting approval",
+                  content: "perm-1",
+                },
+                {
+                  id: "s2",
+                  kind: "response",
+                  approvalKind: "question",
+                  status: "done",
+                  summary: "A question",
                 },
               ],
               taskTitle: "Fix the bug",
@@ -99,7 +172,8 @@ describe("board-events", () => {
     );
 
     expect(column(next, "approve")).toHaveLength(1);
-    expect(column(next, "approve")[0].plan).toBe("the plan");
+    expect(column(next, "approve")[0].plan).toBe("## Plan\n\n1. Fix the bug.");
+    expect(stepsOf(next, "approve")).toHaveLength(4);
   });
 
   test("an error fails the card and marks the session errored", () => {

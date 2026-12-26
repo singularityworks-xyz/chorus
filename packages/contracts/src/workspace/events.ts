@@ -160,6 +160,7 @@ export const runStartedEventSchema = boardScopedSchema.extend({
 });
 
 export const stepUpsertedEventSchema = boardScopedSchema.extend({
+  recovered: z.literal(true).optional(),
   step: agentStepSchema,
   taskId: z.string().min(1),
   type: z.literal("step.upserted"),
@@ -168,7 +169,10 @@ export const stepUpsertedEventSchema = boardScopedSchema.extend({
 export const stepDeltaAppendedEventSchema = boardScopedSchema.extend({
   delta: z.string(),
   stepId: z.string().min(1),
+  subagentSessionId: z.string().min(1).optional(),
   taskId: z.string().min(1),
+  textKind: z.enum(["thinking", "response"]).optional(),
+  turnId: z.string().min(1).optional(),
   type: z.literal("step.delta_appended"),
 });
 

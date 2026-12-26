@@ -3,6 +3,7 @@ import {
   createWriteStream,
   existsSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -102,14 +103,33 @@ export async function stop(
   const pid = readPid(pidFile);
 
   if (pid !== null) {
-    try {
-      process.kill(pid, "SIGTERM");
-    } catch {
-      // Already exited.
+    const deadline = Date.now() + 15_000;
+    signalFixture(pid, "SIGTERM");
+    // Serve closes its listener before flushing its last SQLite snapshot.
+    while (signalFixture(pid, 0)) {
+      if (Date.now() >= deadline) {
+        throw new Error(`${kind} process ${pid} did not exit`);
+      }
+      await delay(25);
+    }
+    if (readPid(pidFile) === pid) {
+      rmSync(pidFile, { force: true });
     }
   }
 
   await waitForPortFree(port, 15_000, kind);
+}
+
+function signalFixture(pid: number, signal: "SIGTERM" | 0) {
+  try {
+    process.kill(pid, signal);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ESRCH") {
+      return false;
+    }
+    throw error;
+  }
 }
 
 async function waitForHealth(

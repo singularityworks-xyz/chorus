@@ -23,6 +23,7 @@ export interface BoardTaskBridge {
     input: Parameters<OpenCodeBridge["promptSessionAsync"]>[0]
   ): Promise<unknown>;
   revertSession(sessionId: string, directory?: string): Promise<unknown>;
+  sessionMessageActivity: OpenCodeBridge["sessionMessageActivity"];
   sessionMessages(
     sessionId: string,
     directory: string

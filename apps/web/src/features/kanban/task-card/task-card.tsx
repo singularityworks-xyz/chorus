@@ -11,11 +11,11 @@ import {
   getPendingQuestionApprovals,
   hasPendingQuestion,
 } from "../utils/task-approval-state";
-import { getTaskDiffSummary, TaskCardDoneSummary } from "./diff-summary";
-import { TaskPlanDialog } from "./plan-dialog";
+import { getTaskDiffSummary } from "./diff-summary";
 import { TaskCardReviewActions, TaskCardReviewStatus } from "./review-actions";
 import { TaskCardReviewEditor } from "./review-editor";
 import { TaskCardFooter, TaskCardQueueControls } from "./task-actions";
+import { TaskRunResult } from "./task-run-result";
 import { useTaskCardReview } from "./use-task-card-review";
 
 interface TaskCardProps {
@@ -34,7 +34,6 @@ interface TaskCardProps {
   onReject: (taskId: string) => void | Promise<void>;
   onRetry: (taskId: string) => void | Promise<void>;
   onRun: (taskId: string) => void | Promise<void>;
-  reviewMode?: "manual" | "auto";
   showApprovalControls?: boolean;
   showDone?: boolean;
   showOutput?: boolean;
@@ -53,7 +52,6 @@ export function TaskCard({
   showApprovalControls,
   showPlay,
   actionState,
-  reviewMode = "auto",
   onApprove,
   onReject,
   onPlanChange,
@@ -70,8 +68,6 @@ export function TaskCard({
     isManualReview,
     questionAnswers,
     setEditedPlan,
-    setShowPlanPopup,
-    showPlanPopup,
     showReviewActions,
   } = useTaskCardReview({
     onApprove,
@@ -97,14 +93,13 @@ export function TaskCard({
   const content = (
     <div
       className={cn(
-        "group flex flex-col gap-3 rounded-sm border border-border/50 bg-card p-3.5 shadow-sm",
-        "transition-all duration-200 hover:border-border hover:shadow-md",
-        "dark:border-white/8 dark:bg-white/2.5"
+        "group flex flex-col gap-3 rounded-sm border border-white/10 bg-white/4 p-3.5 shadow-sm",
+        "transition-colors duration-150 hover:border-white/18"
       )}
     >
       <span
         className={cn(
-          "font-medium text-[0.85rem] text-foreground leading-snug dark:text-white/85",
+          "font-medium text-[0.85rem] text-white/90 leading-snug",
           showDone && "line-through decoration-2 decoration-white/30"
         )}
       >
@@ -114,7 +109,6 @@ export function TaskCard({
       <TaskCardReviewEditor
         editedPlan={editedPlan}
         isManualReview={isManualReview ?? false}
-        onExpandPlan={() => setShowPlanPopup(true)}
         onPlanChange={setEditedPlan}
         onQuestionChange={handleQuestionChange}
         questionAnswers={questionAnswers}
@@ -122,17 +116,28 @@ export function TaskCard({
       />
 
       <TaskCardReviewStatus
-        reviewMode={reviewMode}
         showApprovalControls={showApprovalControls ?? false}
         task={task}
       />
 
-      <TaskCardDoneSummary
-        changedFiles={changedFiles}
-        diffTotals={diffTotals}
-        showDone={showDone ?? false}
-        task={task}
-      />
+      {(showDone || (showApprovalControls && !isManualReview)) && (
+        <TaskRunResult
+          changedFiles={changedFiles}
+          diffTotals={diffTotals}
+          showError={showDone ?? false}
+          task={task}
+        />
+      )}
+
+      {(showOutput ||
+        ((showDone || showApprovalControls) && !!task.run?.steps.length)) && (
+        <AgentOutputCard
+          boardId={boardId}
+          isActive={showOutput ?? false}
+          run={task.run}
+          taskId={task.id}
+        />
+      )}
 
       <TaskCardQueueControls
         actionState={actionState}
@@ -177,33 +182,7 @@ export function TaskCard({
 
   return (
     <KanbanItem data-task-id={task.id} disabled={!draggable} value={task.id}>
-      {showOutput ? (
-        <>
-          {contentNode}
-          <div className="flex">
-            <div className="ml-5 flex flex-col items-center">
-              <div className="h-2 w-px bg-linear-to-b from-white/5 to-white/15" />
-              <div className="size-1.5 rounded-full border border-white/20 bg-white/10" />
-              <div className="h-1.5 w-px bg-linear-to-b from-white/15 to-white/5" />
-            </div>
-          </div>
-          <AgentOutputCard
-            boardId={boardId}
-            isActive={showOutput}
-            run={task.run}
-            taskId={task.id}
-            taskTitle={task.title}
-          />
-        </>
-      ) : (
-        contentNode
-      )}
-      <TaskPlanDialog
-        onChange={setEditedPlan}
-        onClose={() => setShowPlanPopup(false)}
-        open={showPlanPopup}
-        plan={editedPlan}
-      />
+      {contentNode}
     </KanbanItem>
   );
 }

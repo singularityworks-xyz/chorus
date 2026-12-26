@@ -51,8 +51,8 @@ test("eight scripted agent runs finish in isolated checkouts with ten converged 
   }
 }, 30_000);
 
-test("mirrors recover a network flap with ordered replay and live delivery", async () => {
-  const harness = await startPhase6Harness();
+async function verifyReplay(tcpFaultProxyMirrors: number) {
+  const harness = await startPhase6Harness({ tcpFaultProxyMirrors });
   try {
     const recovering = [harness.mirrors[0], harness.mirrors[1]];
     if (!(recovering[0] && recovering[1])) {
@@ -76,14 +76,25 @@ test("mirrors recover a network flap with ordered replay and live delivery", asy
       () => harness.diagnostics()
     );
 
-    const replayHead = harness.store.headSeq();
+    const replayFloor = harness.store.headSeq();
     await Promise.all([harness.reconnectMirror(0), harness.reconnectMirror(1)]);
+    // A delayed engine delta can advance the log before we observe replay.
+    // Force that interleaving and require a contiguous range through the live head.
+    harness.appendBatch(1);
     await waitForQualification(
-      () => recovering.every((mirror) => mirror.seq === replayHead),
+      () => {
+        const head = harness.store.headSeq();
+        return (
+          head > replayFloor &&
+          harness.mirrors.every(
+            (mirror) => !mirror.error && mirror.seq === head
+          )
+        );
+      },
       10_000,
       () => harness.diagnostics()
     );
-
+    const replayHead = harness.store.headSeq();
     for (const [index, mirror] of recovering.entries()) {
       const cursor = cursors[index];
       if (cursor === undefined) {
@@ -121,79 +132,19 @@ test("mirrors recover a network flap with ordered replay and live delivery", asy
   } finally {
     await harness.close();
   }
-}, 30_000);
+}
 
-test("mirrors recover ordered replay after an abrupt TCP transport loss", async () => {
-  const harness = await startPhase6Harness({ tcpFaultProxyMirrors: 2 });
-  try {
-    const recovering = [harness.mirrors[0], harness.mirrors[1]];
-    if (!(recovering[0] && recovering[1])) {
-      throw new Error("qualification fixture did not create recovery mirrors");
-    }
-    await Promise.all([
-      harness.disconnectMirror(0),
-      harness.disconnectMirror(1),
-    ]);
-    const cursors = recovering.map((mirror) => mirror.seq);
-    harness.appendBatch(4);
-    await waitForQualification(
-      () => {
-        const head = harness.store.headSeq();
-        return (
-          head > (cursors[0] ?? 0) &&
-          harness.mirrors.slice(2).every((mirror) => mirror.seq === head)
-        );
-      },
-      10_000,
-      () => harness.diagnostics()
-    );
+test(
+  "mirrors recover a network flap with ordered replay and live delivery",
+  () => verifyReplay(0),
+  30_000
+);
 
-    const replayHead = harness.store.headSeq();
-    await Promise.all([harness.reconnectMirror(0), harness.reconnectMirror(1)]);
-    await waitForQualification(
-      () => recovering.every((mirror) => mirror.seq === replayHead),
-      10_000,
-      () => harness.diagnostics()
-    );
-
-    for (const [index, mirror] of recovering.entries()) {
-      const cursor = cursors[index];
-      if (cursor === undefined) {
-        throw new Error("qualification mirror cursor was not recorded");
-      }
-      let expectedFromSeq = cursor + 1;
-      for (const range of mirror.recentEventRanges) {
-        expect(range.fromSeq).toBe(expectedFromSeq);
-        expect(range.seq).toBeGreaterThanOrEqual(range.fromSeq);
-        expectedFromSeq = range.seq + 1;
-      }
-      expect(expectedFromSeq - 1).toBe(replayHead);
-      expect(mirror.error).toBeUndefined();
-      expect(mirror.boards).toEqual(harness.store.getSnapshot().boards);
-    }
-
-    const beforeLiveDelta = harness.store.headSeq();
-    harness.appendBatch(2);
-    await waitForQualification(
-      () => {
-        const head = harness.store.headSeq();
-        return (
-          head > beforeLiveDelta &&
-          harness.mirrors.every(
-            (mirror) => !mirror.error && mirror.seq === head
-          )
-        );
-      },
-      10_000,
-      () => harness.diagnostics()
-    );
-    for (const mirror of recovering) {
-      expect(mirror.boards).toEqual(harness.store.getSnapshot().boards);
-    }
-  } finally {
-    await harness.close();
-  }
-}, 30_000);
+test(
+  "mirrors recover ordered replay after an abrupt TCP transport loss",
+  () => verifyReplay(2),
+  30_000
+);
 
 test("mirrors stay ordered and converge through a delayed TCP transport", async () => {
   const harness = await startPhase6Harness({

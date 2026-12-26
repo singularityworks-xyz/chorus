@@ -1,5 +1,6 @@
 import {
   boardSessionHistoryCommandSchema,
+  boardTaskRedirectInputSchema,
   queueBoardPromptInputSchema,
 } from "@chorus/contracts";
 import { Elysia, t } from "elysia";
@@ -42,11 +43,32 @@ export function createBoardTaskRoutes({ boardTasks }: HttpRouteDependencies) {
     )
 
     .post(
+      "/boards/:boardID/tasks/:taskID/redirect",
+      async ({ params, body }) => ({
+        ...(await boardTasks.redirectTask(params.boardID, params.taskID, body)),
+        accepted: true,
+      }),
+      {
+        body: boardTaskRedirectInputSchema,
+        params: t.Object({ boardID: t.String(), taskID: t.String() }),
+      }
+    )
+
+    .post(
       "/boards/:boardID/tasks/:taskID/abort",
       async ({ params }) => ({
         ...(await boardTasks.abortTask(params.boardID, params.taskID)),
         accepted: true,
       }),
+      {
+        params: t.Object({ boardID: t.String(), taskID: t.String() }),
+      }
+    )
+
+    .post(
+      "/boards/:boardID/tasks/:taskID/activity/recover",
+      ({ params }) =>
+        boardTasks.recoverRunActivity(params.boardID, params.taskID),
       {
         params: t.Object({ boardID: t.String(), taskID: t.String() }),
       }

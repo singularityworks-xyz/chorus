@@ -1,6 +1,6 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PendingQuestion } from "@chorus/contracts";
+import { modelSelectionSchema, type PendingQuestion } from "@chorus/contracts";
 import type {
   Event,
   Message,
@@ -14,6 +14,7 @@ interface FixtureSession {
   approved: boolean;
   busy: boolean;
   canStreamReasoning: boolean;
+  completedAt?: number;
   currentAgent: "build" | "plan";
   currentMessageId: string;
   currentReasoningPartId: string;
@@ -32,6 +33,13 @@ const PERMISSION_ROUTE = /^\/permission\/permission-(session-\d+)\/reply$/;
 const QUESTION_ROUTE = /^\/question\/([^/]+)\/(reply|reject)$/;
 const createSchema = z.object({ title: z.string().optional() });
 const promptSchema = z.object({ agent: z.string().optional() });
+const instructionSchema = z.object({
+  agent: z.string(),
+  model: modelSelectionSchema,
+  parts: z.tuple([
+    z.object({ type: z.literal("text"), text: z.string().min(1) }),
+  ]),
+});
 const replySchema = z.object({ reply: z.enum(["once", "always", "reject"]) });
 const questionReplySchema = z.object({
   answers: z.array(z.array(z.string())),
@@ -42,6 +50,14 @@ const revertSchema = z.object({
 });
 const FIXTURE_CHANGE_PATH = "result.txt";
 const FIXTURE_CHANGE_CONTENT = "Scripted fixture change\n";
+const activityAction = z.enum([
+  "enable",
+  "question",
+  "tool",
+  "delta",
+  "response",
+  "complete",
+]);
 
 export function startScriptedEngine({
   port = 0,
@@ -58,6 +74,13 @@ export function startScriptedEngine({
   const encoder = new TextEncoder();
   let eventNumber = 0;
   let activeReasoningCursor = 0;
+  let activityDemo = false;
+  let activityBuilds = 0;
+  let activityApprovals = 0;
+  const activityInstructions: (z.infer<typeof instructionSchema> & {
+    sessionID: string;
+  })[] = [];
+  let activitySession: FixtureSession | undefined;
   const safeQuestionReplyDelayMs = Number.isFinite(questionReplyDelayMs)
     ? Math.min(10_000, Math.max(0, Math.floor(questionReplyDelayMs)))
     : 0;
@@ -87,6 +110,11 @@ export function startScriptedEngine({
     });
   }
 
+  function completeTurn(entry: FixtureSession) {
+    entry.completedAt = Date.now();
+    status(entry, false);
+  }
+
   function part(entry: FixtureSession) {
     return {
       id: entry.currentTextPartId,
@@ -108,12 +136,201 @@ export function startScriptedEngine({
     };
   }
 
+  function activityTool(entry: FixtureSession, completed: boolean) {
+    const time = Date.now();
+    const input = { filePath: "src/board.ts" };
+    const title = "Read board source";
+    return {
+      id: `tool-${entry.currentMessageId}`,
+      messageID: entry.currentMessageId,
+      sessionID: entry.session.id,
+      type: "tool",
+      callID: `call-${entry.currentMessageId}`,
+      tool: "read",
+      state: completed
+        ? {
+            status: "completed",
+            input,
+            title,
+            output: Array.from(
+              { length: 28 },
+              (_, index) => `Line ${index + 1}: exported board configuration`
+            ).join("\n"),
+            metadata: {},
+            time: { start: time, end: time },
+          }
+        : { status: "running", input, title, time: { start: time } },
+    } satisfies Part;
+  }
+
+  function activityCommand(entry: FixtureSession, completed: boolean) {
+    const time = Date.now();
+    return {
+      id: `command-${entry.currentMessageId}`,
+      messageID: entry.currentMessageId,
+      sessionID: entry.session.id,
+      type: "tool",
+      callID: `command-call-${entry.currentMessageId}`,
+      tool: "bash",
+      state: completed
+        ? {
+            status: "completed",
+            input: {},
+            title: "Inspect worktree",
+            output: "Working tree details\n2 files changed",
+            metadata: { exit: 0 },
+            time: { start: time - 12, end: time },
+          }
+        : {
+            status: "running",
+            input: {
+              command: "  git status --short\ngit diff --stat\n",
+              workdir: entry.session.directory,
+            },
+            title: "Inspect worktree",
+            time: { start: time },
+          },
+    } satisfies Part;
+  }
+
+  function emitActivityTools(entry: FixtureSession, complete: boolean) {
+    for (const part of [
+      activityCommand(entry, complete),
+      activityTool(entry, complete),
+    ]) {
+      emit(entry.session.directory, {
+        id: eventId(),
+        type: "message.part.updated",
+        properties: { sessionID: entry.session.id, part, time: Date.now() },
+      });
+    }
+  }
+
+  function emitActivitySubagent(entry: FixtureSession) {
+    const sessionID = entry.session.id;
+    const child: FixtureSession = {
+      ...entry,
+      session: {
+        ...entry.session,
+        id: `child-${sessionID}`,
+        parentID: sessionID,
+        time: { created: Date.now(), updated: Date.now() },
+        title: "Inspect the board fixture",
+      },
+    };
+    const timestamp = Date.now();
+    emit(entry.session.directory, {
+      id: eventId(),
+      type: "session.created",
+      properties: { sessionID: child.session.id, info: child.session },
+    });
+    emit(entry.session.directory, {
+      id: eventId(),
+      type: "message.part.updated",
+      properties: {
+        sessionID,
+        time: timestamp,
+        part: {
+          id: `delegate-${entry.currentMessageId}`,
+          messageID: entry.currentMessageId,
+          sessionID,
+          type: "tool",
+          callID: `delegate-call-${entry.currentMessageId}`,
+          tool: "task",
+          state: {
+            status: "completed",
+            input: { description: child.session.title },
+            title: child.session.title,
+            output: "Inspected the fixture layout.",
+            metadata: {
+              parentSessionId: sessionID,
+              sessionId: child.session.id,
+            },
+            time: { start: timestamp, end: timestamp },
+          },
+        },
+      },
+    });
+    startTurn(child, "build");
+    child.text = "The child session found the board fixture.";
+    emit(entry.session.directory, {
+      id: eventId(),
+      type: "message.part.updated",
+      properties: {
+        sessionID: child.session.id,
+        part: part(child),
+        time: timestamp,
+      },
+    });
+    completeTurn(child);
+  }
+
+  function advanceActivity(
+    action: Exclude<z.infer<typeof activityAction>, "enable">
+  ) {
+    const entry = activitySession;
+    if (!(entry?.busy && (entry.canStreamReasoning || entry.approved))) {
+      return new Response(null, { status: 409 });
+    }
+    const sessionID = entry.session.id;
+    if (action === "question") {
+      if (!entry.approved) {
+        return new Response(null, { status: 409 });
+      }
+      askQuestion(sessionID);
+    } else if (action === "delta") {
+      appendReasoningDelta(
+        sessionID,
+        "\n\nLive reasoning update received." +
+          "\n\nChecking the current implementation against the task scope.".repeat(
+            20
+          )
+      );
+      emitActivityTools(entry, true);
+    } else if (action === "response") {
+      emit(entry.session.directory, {
+        id: eventId(),
+        type: "message.part.updated",
+        properties: { sessionID, part: part(entry), time: Date.now() },
+      });
+      entry.text = "Preparing the implementation plan.";
+      emit(entry.session.directory, {
+        id: eventId(),
+        type: "message.part.delta",
+        properties: {
+          sessionID,
+          messageID: entry.currentMessageId,
+          partID: entry.currentTextPartId,
+          field: "text",
+          delta: entry.text,
+        },
+      });
+    } else if (action === "tool") {
+      emitActivitySubagent(entry);
+      emitActivityTools(entry, false);
+    } else {
+      entry.text =
+        entry.currentAgent === "plan"
+          ? "## Implementation plan\n\n- Update the board activity panel.\n- Verify **live output** and review."
+          : "## Build complete\n\nUpdated the activity panel and verified the **live log**.";
+      emit(entry.session.directory, {
+        id: eventId(),
+        type: "message.part.updated",
+        properties: { sessionID, part: part(entry), time: Date.now() },
+      });
+      entry.canStreamReasoning = false;
+      completeTurn(entry);
+    }
+    return Response.json(true);
+  }
+
   function startTurn(entry: FixtureSession, agent: "build" | "plan") {
     const pendingPlanTimer = pendingPlanTimers.get(entry.session.id);
     if (pendingPlanTimer) {
       clearTimeout(pendingPlanTimer);
       pendingPlanTimers.delete(entry.session.id);
     }
+    entry.completedAt = undefined;
     entry.turnNumber += 1;
     entry.currentMessageId = `message-${entry.session.id}-${entry.turnNumber}`;
     entry.currentReasoningPartId = `reasoning-${entry.session.id}-${entry.turnNumber}`;
@@ -153,6 +370,32 @@ export function startScriptedEngine({
     });
   }
 
+  async function activityRequest(request: Request) {
+    if (request.method === "GET") {
+      return Response.json({
+        builds: activityBuilds,
+        approvals: activityApprovals,
+        instructions: activityInstructions,
+      });
+    }
+    if (request.method !== "POST") {
+      return new Response(null, { status: 405 });
+    }
+    const action = activityAction.safeParse(await request.json());
+    if (!action.success) {
+      return new Response(null, { status: 400 });
+    }
+    if (action.data === "enable") {
+      activityDemo = true;
+      activityBuilds = 0;
+      activityApprovals = 0;
+      activityInstructions.length = 0;
+      activitySession = undefined;
+      return Response.json(true);
+    }
+    return advanceActivity(action.data);
+  }
+
   function beginPlan(entry: FixtureSession) {
     startTurn(entry, "plan");
     entry.reasoning =
@@ -166,6 +409,11 @@ export function startScriptedEngine({
         time: Date.now(),
       },
     });
+    if (activityDemo) {
+      activityDemo = false;
+      activitySession = entry;
+      return;
+    }
     entry.text = [
       "1. Inspect the affected board flow and its existing state transitions.",
       "2. Make the smallest focused change while preserving the shared provider selection.",
@@ -188,12 +436,15 @@ export function startScriptedEngine({
         return;
       }
       entry.canStreamReasoning = false;
-      status(entry, false);
+      completeTurn(entry);
     }, 900);
     pendingPlanTimers.set(entry.session.id, timer);
   }
 
   function begin(entry: FixtureSession) {
+    if (entry === activitySession) {
+      activityBuilds += 1;
+    }
     startTurn(entry, "build");
     const sessionID = entry.session.id;
     writeFileSync(
@@ -330,6 +581,9 @@ export function startScriptedEngine({
     const body = replySchema.parse(await request.json());
     entry.approved = body.reply !== "reject";
     if (entry.approved) {
+      if (entry === activitySession) {
+        activityApprovals += 1;
+      }
       entry.reasoning += " Permission restored and work resumed.";
       emit(directory, {
         id: eventId(),
@@ -383,7 +637,7 @@ export function startScriptedEngine({
       });
       setTimeout(() => {
         if (entry.pendingQuestions.size === 0) {
-          status(entry, false);
+          completeTurn(entry);
         }
       }, 100);
       return Response.json(true);
@@ -396,6 +650,53 @@ export function startScriptedEngine({
     return Response.json(true);
   }
 
+  function sessionHistory(entry: FixtureSession) {
+    if (!entry.prompted) {
+      return Response.json([] satisfies SessionMessageWithParts[]);
+    }
+
+    const userInfo = {
+      id: `user-${entry.session.id}-${entry.turnNumber}`,
+      sessionID: entry.session.id,
+      role: "user",
+      time: { created: entry.session.time.created },
+      agent: entry.currentAgent,
+      model: { providerID: "fixture", modelID: "scripted" },
+    } satisfies Extract<Message, { role: "user" }>;
+    const assistantInfo = {
+      id: entry.currentMessageId,
+      sessionID: entry.session.id,
+      role: "assistant",
+      time: {
+        created: entry.session.time.created,
+        completed: entry.completedAt,
+      },
+      finish: entry.completedAt === undefined ? undefined : "stop",
+      parentID: userInfo.id,
+      modelID: "scripted",
+      providerID: "fixture",
+      mode: entry.currentAgent,
+      agent: entry.currentAgent,
+      path: {
+        cwd: entry.session.directory,
+        root: entry.session.directory,
+      },
+      cost: 0,
+      tokens: {
+        input: 0,
+        output: 0,
+        reasoning: 0,
+        cache: { read: 0, write: 0 },
+      },
+    } satisfies Extract<Message, { role: "assistant" }>;
+    const parts = [reasoningPart(entry), part(entry)] satisfies Part[];
+    const history = [
+      { info: userInfo, parts: [] },
+      { info: assistantInfo, parts },
+    ] satisfies SessionMessageWithParts[];
+    return Response.json(history);
+  }
+
   async function sessionRequest(request: Request, url: URL, directory: string) {
     const match = SESSION_ROUTE.exec(url.pathname);
     const entry = match?.[1] ? sessions.get(match[1]) : undefined;
@@ -406,7 +707,16 @@ export function startScriptedEngine({
       case undefined:
         return Response.json(entry.session);
       case "prompt_async": {
-        const body = promptSchema.parse(await request.json());
+        const input: unknown = await request.json();
+        if (entry === activitySession && entry.busy && entry.approved) {
+          activityInstructions.push({
+            sessionID: entry.session.id,
+            ...instructionSchema.parse(input),
+          });
+          appendDelta(entry.session.id, " Received corrective instructions.");
+          return new Response(null, { status: 204 });
+        }
+        const body = promptSchema.parse(input);
         if (body.agent === "plan") {
           beginPlan(entry);
         } else {
@@ -417,48 +727,8 @@ export function startScriptedEngine({
       case "abort":
         status(entry, false);
         return Response.json(true);
-      case "message": {
-        if (!entry.prompted) {
-          return Response.json([] satisfies SessionMessageWithParts[]);
-        }
-
-        const userInfo = {
-          id: `user-${entry.session.id}-${entry.turnNumber}`,
-          sessionID: entry.session.id,
-          role: "user",
-          time: { created: entry.session.time.created },
-          agent: entry.currentAgent,
-          model: { providerID: "fixture", modelID: "scripted" },
-        } satisfies Extract<Message, { role: "user" }>;
-        const assistantInfo = {
-          id: entry.currentMessageId,
-          sessionID: entry.session.id,
-          role: "assistant",
-          time: { created: entry.session.time.created },
-          parentID: userInfo.id,
-          modelID: "scripted",
-          providerID: "fixture",
-          mode: entry.currentAgent,
-          agent: entry.currentAgent,
-          path: {
-            cwd: entry.session.directory,
-            root: entry.session.directory,
-          },
-          cost: 0,
-          tokens: {
-            input: 0,
-            output: 0,
-            reasoning: 0,
-            cache: { read: 0, write: 0 },
-          },
-        } satisfies Extract<Message, { role: "assistant" }>;
-        const parts = [reasoningPart(entry), part(entry)] satisfies Part[];
-        const history = [
-          { info: userInfo, parts: [] },
-          { info: assistantInfo, parts },
-        ] satisfies SessionMessageWithParts[];
-        return Response.json(history);
-      }
+      case "message":
+        return sessionHistory(entry);
       case "revert": {
         const body = revertSchema.parse(await request.json());
         entry.session.revert = { messageID: body.messageID };
@@ -500,6 +770,8 @@ export function startScriptedEngine({
         return questionReply(request, url, directory);
       }
       switch (url.pathname) {
+        case "/fixture/activity":
+          return activityRequest(request);
         case "/global/health":
           return Response.json({ healthy: true, version: "1.19.0" });
         case "/global/config":
@@ -716,7 +988,7 @@ export function startScriptedEngine({
         throw new Error("scripted session needs approval");
       }
       entry.text = `${sessionID}\n`;
-      status(entry, false);
+      completeTurn(entry);
     },
     async stop() {
       for (const timer of keepAliveTimers) {

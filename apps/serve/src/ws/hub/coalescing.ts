@@ -1,3 +1,4 @@
+import { mergeAgentStep } from "@chorus/contracts";
 import type { SequencedRecord } from "../../workspace/store/types";
 import type { BufferedRecord } from "./types";
 
@@ -46,7 +47,9 @@ export function mergeRecords(
     target.event = {
       ...current,
       delta: `${current.delta}${incoming.delta}`,
+      textKind: current.textKind ?? incoming.textKind,
       ts: incoming.ts,
+      turnId: current.turnId ?? incoming.turnId,
     };
     target.toSeq = next.seq;
     return true;
@@ -55,11 +58,16 @@ export function mergeRecords(
   if (current.type === "step.upserted" && incoming.type === "step.upserted") {
     if (
       current.taskId !== incoming.taskId ||
+      current.recovered !== incoming.recovered ||
       current.step.id !== incoming.step.id
     ) {
       return false;
     }
-    target.event = { ...current, step: incoming.step, ts: incoming.ts };
+    target.event = {
+      ...current,
+      step: mergeAgentStep(current.step, incoming.step),
+      ts: incoming.ts,
+    };
     target.toSeq = next.seq;
     return true;
   }

@@ -107,6 +107,29 @@ describe("WorkspaceStore durability", () => {
 });
 
 describe("WorkspaceStore export", () => {
+  test("an online backup replays one revision per commit even with batched events", async () => {
+    const store = createStore();
+    await store.load();
+    const boardId = await seedBoard(store);
+    await store.writeSnapshot();
+    await store.applyBoardEvents(
+      boardId,
+      [10, 20].map((x) => ({
+        boardId,
+        position: { x, y: 0 },
+        ts: Date.now(),
+        type: "board.moved" as const,
+      }))
+    );
+    await store.applyMutation(mutation("board.select", { boardId }));
+    const dir = createTempDir("chorus-restore-");
+    store.exportTo(join(dir, "chorus.db"));
+    const restored = createStoreAt(dir);
+    await restored.load();
+    expect(restored.headSeq()).toBe(store.headSeq());
+    expect(restored.getSnapshot()).toEqual(store.getSnapshot());
+  });
+
   test("exportTo produces a compactable copy of the database", async () => {
     const dir = createTempDir("chorus-export-");
 

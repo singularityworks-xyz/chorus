@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 export const CHORUS_DB_FILENAME = "chorus.db";
+export const WORKSPACE_REVISION_KEY = "workspace_revision";
 export const HEAD_SEQ_KEY = "head_seq";
 export const WORKSPACE_ID_KEY = "workspace_id";
 

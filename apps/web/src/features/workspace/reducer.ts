@@ -29,6 +29,7 @@ export const MAX_PREVIOUS_WORKSPACES = 8;
 
 export type WorkspaceAction =
   | { events: WorkspaceEvent[]; type: "server/events" }
+  | { type: "server/reset" }
   | {
       boards: WorkspaceBoard[];
       preferences: WorkspacePreferences;
@@ -195,6 +196,8 @@ export function workspaceReducer(
   action: WorkspaceAction
 ): WorkspaceState {
   switch (action.type) {
+    case "server/reset":
+      return INITIAL_WORKSPACE_STATE;
     case "server/snapshot": {
       return {
         ...state,

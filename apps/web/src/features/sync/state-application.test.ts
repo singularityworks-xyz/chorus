@@ -66,6 +66,11 @@ describe("applying state", () => {
     expect(events).toHaveLength(1);
     expect(sync.state.lastSeq).toBe(1);
     expect(sync.state.lastError).toContain("gap");
+    expect(sync.state.status).toBe("connecting");
+    socket.emit(eventFrame(2, 2));
+    expect(sync.state.status).toBe("connecting");
+    socket.emit({ data: snapshotFixture(), seq: 2, type: "snapshot" });
+    expect(sync.state.status).toBe("live");
   });
 
   test("a duplicate frame is ignored and never re-applied", () => {

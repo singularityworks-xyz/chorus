@@ -21,16 +21,23 @@ function stepIdFor(event: NormalizedAgentEvent): string {
   return `${event.type}-${event.timestamp}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function makeToolStep(event: NormalizedAgentEvent): AgentStep {
+function makeToolStep(
+  event: NormalizedAgentEvent,
+  tool: NonNullable<NormalizedAgentEvent["tool"]>
+): AgentStep {
+  const statusByToolState = {
+    pending: "running",
+    running: "running",
+    completed: "done",
+    error: "error",
+  } satisfies Record<typeof tool.state, AgentStep["status"]>;
   const step: AgentStep = {
     id: stepIdFor(event),
     kind: "tool_call",
-    status: event.activity === "error" ? "error" : "done",
-    summary: summaryOr(
-      `${event.toolName}${event.toolState ? ` · ${event.toolState}` : ""}`,
-      "Tool call"
-    ),
-    content: event.text,
+    status: statusByToolState[tool.state],
+    summary: summaryOr(tool.title, `${tool.name} · ${tool.state}`),
+    tool,
+    turnId: event.messageID,
   };
 
   if (event.fileDiff) {
@@ -46,47 +53,46 @@ function makeToolStep(event: NormalizedAgentEvent): AgentStep {
 }
 
 function buildStep(event: NormalizedAgentEvent): AgentStep | null {
-  if (event.toolName) {
-    return makeToolStep(event);
+  if (event.tool) {
+    return makeToolStep(event, event.tool);
   }
 
-  if (event.activity === "thinking") {
-    return {
-      id: stepIdFor(event),
-      kind: "thinking",
-      status: "running",
-      summary: summaryOr(event.text, "Thinking"),
-      content: event.text,
-    };
+  if (event.type === "session.status") {
+    return null;
   }
 
-  if (event.activity === "writing") {
+  if (event.activity === "thinking" || event.activity === "writing") {
+    const thinking = event.activity === "thinking";
     return {
       id: stepIdFor(event),
-      kind: "response",
-      status: "running",
-      summary: summaryOr(event.text, "Streaming response"),
+      kind: thinking ? "thinking" : "response",
+      status: event.partComplete ? "done" : "running",
+      summary: summaryOr(
+        event.text,
+        thinking ? "Thinking" : "Streaming response"
+      ),
       content: event.text,
+      turnId: event.messageID,
     };
   }
 
   if (event.activity === "waiting_for_approval") {
     return {
+      approvalKind: "permission",
       id: stepIdFor(event),
       kind: "response",
       status: "running",
       summary: "Awaiting approval",
-      content: event.permissionID,
     };
   }
 
   if (event.activity === "waiting_for_question") {
     return {
+      approvalKind: "question",
       id: stepIdFor(event),
       kind: "response",
       status: "running",
       summary: summaryOr(event.questions?.[0]?.header, "Question"),
-      content: event.questionID,
     };
   }
 
@@ -97,6 +103,7 @@ function buildStep(event: NormalizedAgentEvent): AgentStep | null {
       status: "error",
       summary: summaryOr(event.error, "Session error"),
       content: event.error,
+      turnId: event.messageID,
     };
   }
 
@@ -110,23 +117,18 @@ export function toWorkspaceEvents(
   const ts = event.timestamp;
   const events: WorkspaceEvent[] = [];
 
-  if (event.delta && event.partID) {
+  if (event.delta) {
     events.push({
       type: "step.delta_appended",
       boardId: scope.boardId,
       taskId: scope.taskId,
       ts,
-      stepId: stepIdFor(event),
+      stepId: event.partID
+        ? stepIdFor(event)
+        : `orphan-${event.messageID ?? event.sessionID ?? "stream"}`,
       delta: event.delta,
-    });
-  } else if (event.delta) {
-    events.push({
-      type: "step.delta_appended",
-      boardId: scope.boardId,
-      taskId: scope.taskId,
-      ts,
-      stepId: `orphan-${event.messageID ?? event.sessionID ?? "stream"}`,
-      delta: event.delta,
+      textKind: event.partType === "reasoning" ? "thinking" : undefined,
+      turnId: event.messageID,
     });
   } else {
     const step = buildStep(event);

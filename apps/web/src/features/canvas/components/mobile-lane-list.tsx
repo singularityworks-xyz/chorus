@@ -115,7 +115,7 @@ function MobileBoardBody({
 
   return (
     <div
-      className="min-h-0 flex-1 overflow-y-auto pb-24"
+      className="min-h-0 flex-1 scroll-pb-[var(--chorus-composer-clearance,6rem)] overflow-y-auto pb-[var(--chorus-composer-clearance,6rem)]"
       data-testid="mobile-lanes"
     >
       <Kanban

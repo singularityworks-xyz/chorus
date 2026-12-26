@@ -11,6 +11,29 @@ import {
 } from "./serve-env";
 import { start, stop } from "./serve-process";
 
+function startWorkspace() {
+  return start({
+    dataDir: SERVE_DATA_DIR,
+    env: E2E_SERVE_ENV,
+    logFile: SERVE_LOG_FILE,
+    pidFile: SERVE_PID_FILE,
+    port: SERVE_PORT,
+    repoRoot,
+    token: TOKEN,
+  });
+}
+
+export async function restartWorkspace(page: Page) {
+  await stop(SERVE_PORT, SERVE_PID_FILE);
+  await expect(page.getByTestId("connection-strip")).toBeVisible({
+    timeout: 20_000,
+  });
+  await startWorkspace();
+  await expect(page.getByTestId("connection-strip")).toHaveCount(0, {
+    timeout: 40_000,
+  });
+}
+
 export const test = base.extend<{ isolatedWorkspace: undefined }>({
   isolatedWorkspace: [
     // biome-ignore lint/correctness/noEmptyPattern: Playwright requires fixture argument destructuring.
@@ -19,15 +42,7 @@ export const test = base.extend<{ isolatedWorkspace: undefined }>({
       rmSync(SERVE_DATA_DIR, { force: true, recursive: true });
       mkdirSync(SERVE_DATA_DIR, { recursive: true });
       try {
-        await start({
-          dataDir: SERVE_DATA_DIR,
-          env: E2E_SERVE_ENV,
-          logFile: SERVE_LOG_FILE,
-          pidFile: SERVE_PID_FILE,
-          port: SERVE_PORT,
-          repoRoot,
-          token: TOKEN,
-        });
+        await startWorkspace();
         await use(undefined);
       } finally {
         await stop(SERVE_PORT, SERVE_PID_FILE);

@@ -1,22 +1,85 @@
 "use client";
 
-import { SquareIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIcon, ChevronRightIcon, SquareIcon } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { abortBoardTask } from "../task-abort-client";
-import { groupSteps } from "./group-steps";
-import { GroupedStepRow } from "./step-rows";
+import { ActivityPanel } from "./activity-disclosure";
+import { ActivityLog } from "./activity-log";
+import {
+  getActivityStatus,
+  getActivitySummary,
+  thinkingLabels,
+} from "./activity-status";
+import { TaskRedirect } from "./task-redirect";
 import type { AgentRunContext, AgentStep } from "./types";
+import { useActivityRecovery } from "./use-activity-recovery";
 
 const EMPTY_AGENT_STEPS: AgentStep[] = [];
+const THINKING_LABEL_INTERVAL_MS = 2700;
 
 interface AgentOutputCardProps {
   boardId: string;
-  className?: string;
   isActive: boolean;
   run?: AgentRunContext;
   taskId: string;
-  taskTitle: string;
+}
+
+function LiveStatus({
+  id,
+  isStopping,
+  steps,
+}: {
+  id: string;
+  isStopping: boolean;
+  steps: AgentStep[];
+}) {
+  const [index, setIndex] = useState(0);
+  const status = getActivityStatus(steps, thinkingLabels[index], isStopping);
+  const isThinking = status === thinkingLabels[index];
+
+  useEffect(() => {
+    if (
+      !isThinking ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    const timer = window.setInterval(
+      () => setIndex((current) => (current + 1) % thinkingLabels.length),
+      THINKING_LABEL_INTERVAL_MS
+    );
+    return () => window.clearInterval(timer);
+  }, [isThinking]);
+
+  return (
+    <span className="min-w-0 flex-1 truncate" id={id} title={status}>
+      {status}
+    </span>
+  );
+}
+
+function ActivityLabel({
+  isActive,
+  isStopping,
+  statusId,
+  steps,
+  summary,
+}: {
+  isActive: boolean;
+  isStopping: boolean;
+  statusId: string;
+  steps: AgentStep[];
+  summary: string;
+}) {
+  if (isActive) {
+    return <LiveStatus id={statusId} isStopping={isStopping} steps={steps} />;
+  }
+  return (
+    <span className="min-w-0 flex-1 truncate" title={summary}>
+      {summary}
+    </span>
+  );
 }
 
 export function AgentOutputCard({
@@ -24,26 +87,22 @@ export function AgentOutputCard({
   isActive,
   run,
   taskId,
-  taskTitle,
-  className,
 }: AgentOutputCardProps) {
+  const logId = useId();
+  const redirectId = useId();
+  const statusId = useId();
   const steps = run?.steps ?? EMPTY_AGENT_STEPS;
-  const doneCount = steps.filter((s) => s.status === "done").length;
-  const progressPercent =
-    steps.length === 0 ? 0 : Math.round((doneCount / steps.length) * 100);
-  const groupedSteps = useMemo(() => groupSteps(steps), [steps]);
+  const activitySummary = getActivitySummary(steps);
+  const [redirectOpen, setRedirectOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const recovery = useActivityRecovery({ boardId, isActive, steps, taskId });
   const [aborting, setAborting] = useState(false);
   const [stopAccepted, setStopAccepted] = useState(false);
   const [abortError, setAbortError] = useState<string | null>(null);
   const abortInFlight = useRef(false);
+  const stopping = aborting || stopAccepted;
 
-  useEffect(() => {
-    if (!isActive) {
-      setStopAccepted(false);
-    }
-  }, [isActive]);
-
-  const handleAbort = useCallback(async () => {
+  async function handleAbort() {
     if (abortInFlight.current || stopAccepted) {
       return;
     }
@@ -63,99 +122,120 @@ export function AgentOutputCard({
       abortInFlight.current = false;
       setAborting(false);
     }
-  }, [boardId, taskId, stopAccepted]);
+  }
 
-  return (
-    <div
-      className={cn(
-        "flex flex-col gap-0 overflow-hidden rounded-sm border border-white/10 bg-white/2",
-        className
-      )}
-    >
-      <div className="flex items-center gap-2 border-white/8 border-b bg-white/1.5 px-3 py-2">
-        <span className="relative flex size-2">
-          {isActive && (
-            <span className="absolute inline-flex size-full animate-ping rounded-full bg-sky-400 opacity-50" />
+  const activityHeader = (
+    <div className="flex min-w-0 items-center gap-1">
+      <button
+        aria-controls={logId}
+        aria-describedby={isActive ? statusId : undefined}
+        aria-expanded={expanded}
+        aria-label={expanded ? "Hide run activity" : "Show run activity"}
+        className="nodrag inline-flex min-h-7 min-w-0 max-w-full items-center gap-1.5 rounded-xs px-1 text-left font-medium text-white/82 text-xs transition-colors hover:bg-white/5 focus-visible:outline-sky-300"
+        onClick={() => {
+          if (!expanded) {
+            recovery.recover();
+          }
+          setExpanded(!expanded);
+        }}
+        type="button"
+      >
+        <ChevronRightIcon
+          aria-hidden="true"
+          className={cn(
+            "size-3 shrink-0 text-white/65 transition-transform motion-reduce:transition-none",
+            expanded && "rotate-90"
           )}
-          <span
-            className={cn(
-              "relative inline-flex size-2 rounded-full",
-              isActive ? "bg-sky-400" : "bg-white/20"
-            )}
-          />
-        </span>
-
-        <span className="min-w-0 flex-1 truncate font-medium text-[0.7rem] text-white/70">
-          {taskTitle}
-        </span>
-
-        {run?.model && (
-          <span className="shrink-0 rounded-xs border border-white/8 bg-white/5 px-1.5 py-0.5 font-mono text-[0.6rem] text-white/40">
-            {run.model}
+        />
+        <ActivityIcon
+          aria-hidden="true"
+          className={cn(
+            "size-3.5 shrink-0",
+            isActive
+              ? "text-sky-300 motion-safe:animate-pulse"
+              : "text-white/55"
+          )}
+        />
+        <ActivityLabel
+          isActive={isActive}
+          isStopping={stopping}
+          statusId={statusId}
+          steps={steps}
+          summary={activitySummary}
+        />
+        {!isActive && (
+          <span className="shrink-0 text-[0.68rem] text-white/55">
+            {steps.length} {steps.length === 1 ? "event" : "events"}
           </span>
         )}
+      </button>
+      {isActive && run?.sessionId && (
+        <button
+          aria-controls={redirectId}
+          aria-expanded={redirectOpen}
+          aria-label={redirectOpen ? "Close redirect" : "Redirect"}
+          className="nodrag ml-auto min-h-7 pointer-coarse:min-h-11 shrink-0 rounded-xs px-1.5 font-medium text-sky-200 text-xs hover:bg-sky-300/10 disabled:opacity-50"
+          disabled={stopping}
+          onClick={() => setRedirectOpen(!redirectOpen)}
+          type="button"
+        >
+          {redirectOpen ? "Close" : "Redirect"}
+        </button>
+      )}
+      {isActive && (
+        <button
+          className="nodrag inline-flex min-h-7 pointer-coarse:min-h-11 shrink-0 items-center gap-1 rounded-xs px-1.5 font-medium text-rose-300 text-xs transition-colors hover:bg-rose-500/10 focus-visible:outline-rose-300 disabled:cursor-wait disabled:opacity-50"
+          disabled={stopping}
+          onClick={handleAbort}
+          title="Interrupt agent"
+          type="button"
+        >
+          <SquareIcon aria-hidden="true" className="size-2.5" />
+          Stop
+        </button>
+      )}
+    </div>
+  );
 
-        {isActive && (
-          <button
-            className={cn(
-              "flex items-center gap-1 rounded-xs border px-1.5 py-0.5 font-medium text-[0.6rem] transition-colors",
-              aborting || stopAccepted
-                ? "cursor-not-allowed border-white/10 bg-white/5 text-white/20"
-                : "border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20 hover:text-red-300"
-            )}
-            disabled={aborting || stopAccepted}
-            onClick={handleAbort}
-            title="Interrupt agent"
-            type="button"
+  return (
+    <div className="min-w-0">
+      {activityHeader}
+      {isActive && run?.sessionId && (
+        <div hidden={!redirectOpen} id={redirectId}>
+          <TaskRedirect
+            boardId={boardId}
+            disabled={stopping}
+            key={taskId}
+            taskId={taskId}
+          />
+        </div>
+      )}
+      <ActivityPanel id={logId} open={expanded}>
+        <ActivityLog
+          isActive={isActive}
+          isOpen={expanded}
+          steps={steps}
+          storageKey={`chorus.activity:${JSON.stringify([boardId, taskId])}`}
+        />
+        {(recovery.state === "loading" || recovery.state === "failed") && (
+          <p
+            className="border-white/10 border-t px-2.5 py-2 text-white/65 text-xs"
+            role="status"
           >
-            <SquareIcon className="size-2.5" />
-            {aborting || stopAccepted ? "Stopping" : "Stop"}
-          </button>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-3 px-3 py-3">
-        {groupedSteps.map((group) => {
-          const stepId =
-            group.kind === "thinking" || group.kind === "response"
-              ? group.id
-              : group.step.id;
-          return <GroupedStepRow group={group} key={stepId} />;
-        })}
-        {steps.length === 0 && (
-          <p className="text-[0.68rem] text-white/35" role="status">
-            Waiting for the agent to send its first update…
+            {recovery.state === "loading"
+              ? "Checking saved run details…"
+              : "Could not check saved run details. Reopen activity to retry."}
           </p>
         )}
-      </div>
-
-      {abortError && (
+      </ActivityPanel>
+      {isActive && abortError && (
         <p
-          className="border-rose-500/15 border-t bg-rose-500/[0.03] px-3 py-2 text-[0.68rem] text-rose-300/85"
+          className="border-rose-500/20 border-t px-2.5 py-2 text-rose-200 text-xs"
           role="alert"
         >
           {abortError}
         </p>
       )}
-
-      <div className="flex items-center gap-3 border-white/5 border-t px-3 py-2">
-        <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/8">
-          <div
-            className={cn(
-              "h-full rounded-full transition-all duration-500",
-              isActive ? "bg-sky-500" : "bg-white/30"
-            )}
-            style={{
-              width: `${progressPercent}%`,
-            }}
-          />
-        </div>
-        <span className="shrink-0 text-[0.65rem] text-white/30 tabular-nums">
-          {steps.length === 0
-            ? `Waiting · ${run?.elapsed ?? "…"}`
-            : `${doneCount}/${steps.length} steps · ${run?.elapsed ?? ""}`}
-        </span>
-      </div>
     </div>
   );
 }
