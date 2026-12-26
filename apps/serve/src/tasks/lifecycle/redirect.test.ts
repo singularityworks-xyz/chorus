@@ -60,3 +60,17 @@ test("a redirect cannot bypass manual review", async () => {
   ).rejects.toMatchObject({ code: "task_not_running" });
   expect(bridge.promptSessionAsync).not.toHaveBeenCalled();
 });
+
+test("a task that finishes during subscription receives no redirect", async () => {
+  const { bridge, boardId, taskId, service, store } = await setup();
+  bridge.subscribeDirectory.mockImplementationOnce(async () => {
+    await store.applyBoardEvents(boardId, [
+      { boardId, ts: Date.now(), type: "session.idle" },
+    ]);
+    return undefined;
+  });
+  await expect(
+    service.redirectTask(boardId, taskId, { text: "Change it" })
+  ).rejects.toMatchObject({ code: "task_not_running" });
+  expect(bridge.promptSessionAsync).not.toHaveBeenCalled();
+});
