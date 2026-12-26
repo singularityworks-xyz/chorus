@@ -207,46 +207,40 @@ export class HostRemoteAccess {
     await this.#connector?.stop();
   }
 
+  #pairingClient() {
+    if (
+      !(
+        this.#enrollment &&
+        this.#vault?.connection() &&
+        this.#vault.remoteEnabled()
+      ) ||
+      this.#connector?.status().state !== "ready"
+    ) {
+      throw new RemoteConnectionError("relay_rejected");
+    }
+    return this.#enrollment;
+  }
+
   beginPairing(replace = false): Promise<void> {
     return this.#serialize(async () => {
-      if (
-        !(
-          this.#enrollment &&
-          this.#vault?.connection() &&
-          this.#vault.remoteEnabled()
-        ) ||
-        this.#connector?.status().state !== "ready"
-      ) {
-        throw new RemoteConnectionError("relay_rejected");
-      }
-      await this.#enrollment.beginPairing(replace);
+      await this.#pairingClient().beginPairing(replace);
       this.#error = null;
     });
   }
 
   verifyPairingHandoff(input: unknown) {
-    return this.#serialize(() => {
-      if (
-        !(
-          this.#enrollment &&
-          this.#vault?.connection() &&
-          this.#vault.remoteEnabled()
-        ) ||
-        this.#connector?.status().state !== "ready"
-      ) {
-        throw new RemoteConnectionError("relay_rejected");
-      }
-      return this.#enrollment.verifyPairingHandoff(input);
-    });
+    return this.#serialize(() =>
+      this.#pairingClient().verifyPairingHandoff(input)
+    );
   }
 
-  completePairingHandoff(input: unknown): Promise<void> {
-    return this.#serialize(async () => {
-      if (!(this.#enrollment && this.#vault?.connection())) {
-        throw new RemoteConnectionError("relay_rejected");
-      }
-      await this.#enrollment.completePairingHandoff(input);
-    });
+  completePairingHandoff(
+    input: unknown,
+    retryCompleted: boolean
+  ): Promise<void> {
+    return this.#serialize(() =>
+      this.#pairingClient().completePairingHandoff(input, retryCompleted)
+    );
   }
 
   acceptsPairingRequest(request: Request, allowMissingOrigin = true): boolean {
