@@ -32,14 +32,34 @@ async function main() {
   ) {
     throw new Error("invalid provider delay");
   }
+  const workload = process.argv[4] ?? "distinct";
+  if (workload !== "distinct" && workload !== "retry") {
+    throw new Error("invalid workload");
+  }
   const results: Awaited<ReturnType<typeof runRound>>[] = [];
   for (let i = 0; i < rounds; i++) {
-    const result = await runRound(url, providerDelayMs);
-    console.log(JSON.stringify({ round: i + 1, ...report([result]) }));
+    const result = await runRound(url, providerDelayMs, workload);
+    console.log(
+      JSON.stringify({
+        round: i + 1,
+        workload,
+        setupMs: result.setupMs,
+        ...report([result]),
+      })
+    );
     results.push(result);
   }
   const totals = report(results);
-  console.log(JSON.stringify({ rounds, providerDelayMs, ...totals }));
+  const setup = results.map((r) => r.setupMs).sort((a, b) => a - b);
+  console.log(
+    JSON.stringify({
+      rounds,
+      workload,
+      providerDelayMs,
+      setupP95Ms: setup[Math.ceil(rounds * 0.95) - 1],
+      ...totals,
+    })
+  );
   if (Object.values(totals).some((total) => !total.pass)) {
     process.exitCode = 1;
   }

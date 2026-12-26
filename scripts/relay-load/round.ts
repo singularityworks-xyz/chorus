@@ -8,6 +8,7 @@ import { RELAY_RATE_POLICIES } from "../../apps/relay/src/rate-limit/policies";
 import { PostgresRelayRateBucketStore } from "../../apps/relay/src/rate-limit/postgres-store";
 import { SharedRelayRateLimiter } from "../../apps/relay/src/rate-limit/shared";
 import { RelayRegistry } from "../../apps/relay/src/registry/service";
+import { createSignedHost } from "../../apps/relay/src/testing/host-proof";
 import { createPostgresFixture } from "../../apps/relay/src/testing/postgres";
 import { createPairingHost } from "./host";
 import { measure } from "./metrics";
@@ -58,7 +59,11 @@ async function rateChecks(workers: Worker[]) {
   return timings;
 }
 
-export async function runRound(connection: string, providerDelayMs: number) {
+export async function runRound(
+  connection: string,
+  providerDelayMs: number,
+  workload: "distinct" | "retry"
+) {
   const db = await createPostgresFixture(connection);
   const directory = mkdtempSync(join(tmpdir(), "chorus-relay-load-"));
   const hosts: ReturnType<typeof createPairingHost>[] = [];
@@ -94,8 +99,12 @@ export async function runRound(connection: string, providerDelayMs: number) {
         )
       );
     }
+    const candidates =
+      workload === "distinct"
+        ? [...hosts, ...Array.from({ length: 50 }, () => createSignedHost())]
+        : hosts;
     const requests = await Promise.all(
-      hosts.map(async ({ hostId, publicKey }, i) => {
+      candidates.map(async ({ hostId, publicKey }, i) => {
         const account = await db.owner();
         const { enrollmentId } = await workers[i % 2].enrollment.begin({
           hostId,
@@ -105,23 +114,39 @@ export async function runRound(connection: string, providerDelayMs: number) {
         return { account, enrollmentId };
       })
     );
+    const attempts =
+      workload === "distinct" ? requests : [...requests, ...requests];
+    const start = performance.now();
     const approval = await measure(
-      [...requests, ...requests].map(({ account, enrollmentId }, i) => {
-        const worker = workers[(i + Math.floor(i / 50)) % 2];
+      attempts.map(({ account, enrollmentId }, i) => {
+        const worker = workers[(i + Math.floor(i / candidates.length)) % 2];
         return () =>
           worker.enrollment.approve(enrollmentId, account.id, account.headers);
       })
     );
-    for (let i = 0; i < 3 && provisioned.size < hosts.length; i++) {
+    for (
+      let i = 0;
+      i < Math.ceil(candidates.length / 20) &&
+      provisioned.size < candidates.length;
+      i++
+    ) {
       await Promise.all(
         workers.map((worker) =>
           worker.enrollment.reconcileCloudflareProvisioning()
         )
       );
     }
-    if (approval.failed || provisioned.size !== hosts.length) {
+    const setupMs = performance.now() - start;
+    const ready = await db.registry.pool.query(
+      "SELECT host_id FROM relay_enrollments WHERE status='approved' AND credential_envelope IS NOT NULL"
+    );
+    if (
+      approval.failed ||
+      provisioned.size !== candidates.length ||
+      ready.rowCount !== candidates.length
+    ) {
       throw new Error(
-        `approval failures=${approval.failed}, provisioned=${provisioned.size}`
+        `approval failures=${approval.failed}, provisioned=${provisioned.size}, ready=${ready.rowCount}`
       );
     }
     const rates = await rateChecks(workers);
@@ -131,7 +156,7 @@ export async function runRound(connection: string, providerDelayMs: number) {
       )
     );
     const pairing = await measure(actions);
-    return { approval, rates, pairing };
+    return { approval, rates, pairing, setupMs };
   } finally {
     for (const host of hosts) {
       host.close();
