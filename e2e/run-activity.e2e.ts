@@ -57,13 +57,7 @@ test("streams an expandable activity log and keeps the Review plan visible", asy
   await read.click();
   await expect(log).toContainText("src/board.ts");
   const jump = page.getByRole("button", { name: "Jump to latest" });
-  await log.evaluate(async (element) => {
-    const transitions = element
-      .getAnimations({ subtree: true })
-      .filter((animation) => animation instanceof CSSTransition);
-    await Promise.allSettled(
-      transitions.map((animation) => animation.finished)
-    );
+  await log.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
   });
   await expect(jump).toHaveCount(0);
