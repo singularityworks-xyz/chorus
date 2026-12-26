@@ -388,10 +388,9 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
     expect((await third.describe(next.enrollmentId)).status).toBe("approved");
   }, 20_000);
 
-  test("races QR and manual claims and binds retries to the winning browser and device", async () => {
+  async function pairingHost() {
     const { registry, config, owner } = database();
     const account = await owner();
-    const stranger = await owner();
     const keys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
     const publicKey = hostPublicKeySchema.parse(
       keys.publicKey.export({ format: "jwk" })
@@ -415,9 +414,6 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
         config.authSecret
       ),
     });
-    const intentId = crypto.randomUUID();
-    const manualCode = createRelayPairingManualCode();
-    const qrSecret = randomBytes(32).toString("base64url");
     const hostRequest = (path: string, payload: unknown) => {
       const unsigned = {
         hostId,
@@ -432,6 +428,47 @@ describe.skipIf(!databaseUrl)("relay real PostgreSQL integration", () => {
       ).toString("base64url");
       return { ...unsigned, signature };
     };
+    return { account, hostId, pairing, hostRequest, registry };
+  }
+
+  test("prunes expired pairing intents without removing active claims or completed recovery", async () => {
+    const { registry, hostId } = await pairingHost();
+    const current = crypto.randomUUID();
+    const recovering = crypto.randomUUID();
+    await registry.pool.query(
+      `INSERT INTO relay_pairing_intents(intent_id,host_id,qr_digest,manual_digest,state,expires_at,claim_expires_at)
+       VALUES
+       ($1,$2,repeat('a',64),repeat('b',64),'claimed',now()-interval '1 minute',now()+interval '1 minute'),
+       ($3,$2,repeat('c',64),repeat('d',64),'complete',now()-interval '6 minutes',now()-interval '7 minutes'),
+       ($4,$2,repeat('e',64),repeat('f',64),'complete',now()-interval '6 minutes',now()-interval '9 minutes'),
+       ($5,$2,repeat('1',64),repeat('2',64),'cancelled',now()-interval '6 minutes',NULL)`,
+      [current, hostId, recovering, crypto.randomUUID(), crypto.randomUUID()]
+    );
+    const other = await pairingHost();
+    await other.pairing.createIntent(
+      other.hostRequest("/v1/hosts/pairing", {
+        intentId: crypto.randomUUID(),
+        qrSecret: randomBytes(32).toString("base64url"),
+        manualCode: createRelayPairingManualCode(),
+      })
+    );
+    const retained = await registry.pool.query<{ intent_id: string }>(
+      "SELECT intent_id FROM relay_pairing_intents WHERE host_id=$1",
+      [hostId]
+    );
+    expect(retained.rows.map((row) => row.intent_id).sort()).toEqual(
+      [current, recovering].sort()
+    );
+  });
+
+  test("races QR and manual claims and binds retries to the winning browser and device", async () => {
+    const { account, hostId, pairing, hostRequest, registry } =
+      await pairingHost();
+    const stranger = await database().owner();
+    const { config } = database();
+    const intentId = crypto.randomUUID();
+    const manualCode = createRelayPairingManualCode();
+    const qrSecret = randomBytes(32).toString("base64url");
     expect((await registry.listHosts(account.id))[0]?.online).toBe(false);
     const heartbeat = hostRequest("/v1/hosts/presence", {});
     expect(await pairing.recordPresence(heartbeat)).toEqual({ accepted: true });

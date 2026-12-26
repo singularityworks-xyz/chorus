@@ -37,6 +37,8 @@ const hostOwnerRowSchema = z.object({
   publicKey: hostPublicKeySchema,
 });
 
+const COMPLETED_HANDOFF_ACTIVE_SQL =
+  "claim_expires_at + INTERVAL '8 minutes' > now()";
 const HANDOFF_TTL_MS = 120_000;
 const CONTINUATION_TTL_MS = 300_000;
 const HOST_PROOF_WINDOW_MS = 60_000;
@@ -174,6 +176,17 @@ export class RelayPairing {
         return { expiresAt: prior.expiresAt.getTime() };
       }
 
+      await client.query(
+        `WITH expired AS (
+           SELECT intent_id FROM relay_pairing_intents
+           WHERE expires_at <= now()
+             AND NOT (state='claimed' AND claim_expires_at > now())
+             AND NOT (state='complete' AND ${COMPLETED_HANDOFF_ACTIVE_SQL})
+           ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED
+         )
+         DELETE FROM relay_pairing_intents AS intent
+         USING expired WHERE intent.intent_id=expired.intent_id`
+      );
       await client.query(
         "UPDATE relay_pairing_intents SET state='cancelled' WHERE host_id=$1 AND state IN ('pending','claimed')",
         [proof.hostId]
@@ -374,7 +387,7 @@ export class RelayPairing {
           `SELECT claim_expires_at AS "expiresAt"
            FROM relay_pairing_intents
            WHERE intent_id=$1 AND host_id=$2 AND state='complete'
-             AND claim_expires_at + INTERVAL '8 minutes' > now()
+             AND ${COMPLETED_HANDOFF_ACTIVE_SQL}
              AND handoff_digest=$3 AND host_browser_digest=$4`,
           [
             payload.intentId,
@@ -426,7 +439,7 @@ export class RelayPairing {
            AND host_browser_digest=$4
            AND ((state='claimed' AND claim_expires_at > now())
              OR (state='complete' AND completed_device_id=$5
-               AND claim_expires_at + INTERVAL '8 minutes' > now()))
+               AND ${COMPLETED_HANDOFF_ACTIVE_SQL}))
          RETURNING intent_id`,
         [
           payload.intentId,
