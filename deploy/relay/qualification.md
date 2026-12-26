@@ -3,8 +3,8 @@
 **Keep pilot enrollment paused.** These measurements cover local application
 work and recovery. The staging inventory, public tunnel recovery, signed
 installer, physical phones, named operator and rollback rehearsal remain open.
-There were zero live Cloudflare or mobile samples. A local threshold pass cannot
-establish a safe staging host count.
+No live user traffic, physical phones or public host routes were tested.
+A local threshold pass cannot establish a safe staging host count.
 
 ## Environment and reproduction
 
@@ -16,7 +16,41 @@ schemas were disposable. The machine also ran development work. Reported load
 averages are one-minute values sampled at the start and end or before each
 alternating block. They lag short bursts of CPU and disk contention.
 
-## Current local results
+## Combined host and relay
+
+At `e104afb`, the expanded database command passed 30 tests with 344
+assertions and no skips on PostgreSQL 17.11. The complete suite passed 1,385
+tests, skipping seven optional live voice checks. Lint, type checks,
+production builds and the loopback Caddy 2.11.7 gateway checks passed for
+Cloudflare and frp. The release tree with documentation updates at `65f2b74`
+passed 70 production browser cases with two intentional skips. The skipped
+cases cover live agent execution and the phone layout on desktop.
+
+The focused pairing matrix passed 27 cases on desktop Chromium, phone-sized
+Chromium and WebKit with an iPhone viewport. This run used the browser test
+commits based on `47dd4e4` and locally cached WebKit build 2413. It exercised
+the real portal client against simulated account APIs, a simulated QR issuer,
+and a separate pair of local sessions on Serve. Revocation cleared the paired
+browser's live workspace and cached snapshot while the owner stayed signed in.
+Real camera scanning, OAuth and mobile network transitions remain untested.
+
+An unsigned macOS arm64 test package passed checksum validation and a
+temporary extraction rehearsal. The supervisor rejected a port collision and
+anonymous workspace access. An authenticated local session survived restart.
+The rehearsal used reserved example domains, with only the connector path
+relocated to the extracted payload. It did not install system files.
+
+## Live connector transport
+
+A single disposable named tunnel with a fixed 404 response reached healthy
+status with three connections in 2,876 ms. After stopping and restarting the
+connector, the same tunnel reported two connections in 2,817 ms. Cleanup
+confirmed zero active matches by the test name. No DNS records changed.
+The operator login could inspect the zone but the DNS record read returned
+HTTP 403. These two samples show connector transport only. End-to-end HTTPS,
+stable URL recovery and a reachability p95 remain unmeasured.
+
+## Database and workload baseline
 
 At `5529f9a`, the PostgreSQL CI command passed three times with 75 tests,
 1,005 assertions, zero skips and no leftover fixture schemas. The full suite
@@ -128,8 +162,9 @@ board performance.
 
 ## One-hour WebSocket soak
 
-The run started at 10:24:12 UTC at `823e63e`. Final duration, percentiles and
-resource observations are pending. The harness uses 100 independent SQLite
+The run started at 10:24:12 UTC at `823e63e`. Record its final duration,
+percentiles and resource observations separately in the release evidence.
+The harness uses 100 independent SQLite
 workspace stores, production WebSocket handlers and 200 authenticated Bun
 clients in one process on loopback. It schedules 50 moves per second across
 the group, rotating the active workspace every second. Each minute 20 clients
